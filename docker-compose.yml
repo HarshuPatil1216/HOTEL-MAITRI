@@ -1,0 +1,36 @@
+# Optional local/staging container stack (NOT required for cloud production)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hotel_maitri
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeLocalOnly}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      - postgres
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hotel_maitri
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeLocalOnly}
+      JWT_SECRET: ${JWT_SECRET:-ReplaceThisWithAtLeast64CharRandomSecretKeyForStagingTesting123}
+      FRONTEND_BASE_URL: http://localhost:5173
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+      APP_BOOTSTRAP_ENABLED: "true"
+      BOOTSTRAP_MANAGER_PASSWORD: ${BOOTSTRAP_MANAGER_PASSWORD:-ChangeMeManager123}
+      BOOTSTRAP_CHEF_PASSWORD: ${BOOTSTRAP_CHEF_PASSWORD:-ChangeMeChef123}
+      BOOTSTRAP_WAITER_PASSWORD: ${BOOTSTRAP_WAITER_PASSWORD:-ChangeMeWaiter123}
+      BOOTSTRAP_WAITER_PIN: ${BOOTSTRAP_WAITER_PIN:-1234}
+    ports:
+      - "8080:8080"
+
+volumes:
+  pg_data:

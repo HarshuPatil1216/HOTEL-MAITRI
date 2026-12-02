@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:hotel_maitri_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+app:
+  jwt:
+    secret: TestJwtSecretKeyMustBeAtLeast64CharactersLongForHS512Signing1234567890
+    expiration-ms: 86400000
+  cors:
+    allowed-origins: https://hotel-maitri.example.com
+  frontend:
+    base-url: https://hotel-maitri.example.com
+  bootstrap:
+    enabled: true
+    manager-username: manager
+    manager-password: TestManager@123
+    chef-username: chef
+    chef-password: TestChef@123
+    waiter-username: waiter
+    waiter-password: TestWaiter@123
+    waiter-pin: 4321

@@ -1,0 +1,60 @@
+services:
+  - type: web
+    name: hotel-maitri-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_BASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: APP_BOOTSTRAP_ENABLED
+        value: "true"
+      - key: BOOTSTRAP_MANAGER_USERNAME
+        value: manager
+      - key: BOOTSTRAP_MANAGER_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_CHEF_USERNAME
+        value: chef
+      - key: BOOTSTRAP_CHEF_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_WAITER_USERNAME
+        value: waiter
+      - key: BOOTSTRAP_WAITER_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_WAITER_PIN
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+
+  - type: web
+    name: hotel-maitri-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_WS_URL
+        sync: false
