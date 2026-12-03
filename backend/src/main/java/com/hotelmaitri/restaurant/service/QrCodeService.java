@@ -6,6 +6,8 @@ import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -15,15 +17,25 @@ import java.util.Map;
 @Service
 public class QrCodeService {
 
+    private static final Logger log = LoggerFactory.getLogger(QrCodeService.class);
+
     private final String frontendBaseUrl;
 
-    public QrCodeService(@Value("${app.frontend.base-url}") String frontendBaseUrl) {
-        this.frontendBaseUrl = frontendBaseUrl.endsWith("/")
-                ? frontendBaseUrl.substring(0, frontendBaseUrl.length() - 1)
-                : frontendBaseUrl;
+    public QrCodeService(@Value("${app.frontend.base-url:}") String frontendBaseUrl) {
+        String normalized = frontendBaseUrl != null ? frontendBaseUrl.trim() : "";
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (normalized.isEmpty()) {
+            log.warn("app.frontend.base-url (FRONTEND_BASE_URL) is not set; QR links will use relative /menu?t= paths until configured.");
+        }
+        this.frontendBaseUrl = normalized;
     }
 
     public String buildTableMenuUrl(String qrToken) {
+        if (frontendBaseUrl.isEmpty()) {
+            return "/menu?t=" + qrToken;
+        }
         return frontendBaseUrl + "/menu?t=" + qrToken;
     }
 
