@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Receipt, Printer, Download, CheckCircle2, CreditCard, Lock, History } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
+import { Receipt, Printer, Download, CheckCircle2, CreditCard, Lock, History, ShieldCheck, XCircle, QrCode } from 'lucide-react';
 import { api, API_BASE_URL, getApiErrorMessage } from '../../lib/api';
 import { formatCurrency, formatDateTime } from '../../lib/format';
 import { useToast } from '../../context/ToastContext';
@@ -118,6 +119,37 @@ export function ManagerBillingTab({
       await onRefresh();
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Cannot close bill'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmCustomerPayment = async (paymentId: number) => {
+    if (!activeBill) return;
+    setBusy(true);
+    try {
+      const res = await api.post<Bill>(`/api/manager/bills/${activeBill.id}/payments/${paymentId}/confirm`);
+      setActiveBill(res.data);
+      setPayAmount(String(res.data.balanceDue));
+      showToast('Customer online payment confirmed and verified!', 'success');
+      await onRefresh();
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to confirm payment'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRejectCustomerPayment = async (paymentId: number) => {
+    if (!activeBill) return;
+    setBusy(true);
+    try {
+      const res = await api.delete<Bill>(`/api/manager/bills/${activeBill.id}/payments/${paymentId}`);
+      setActiveBill(res.data);
+      showToast('Unverified payment claim removed', 'info');
+      await onRefresh();
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to reject claim'), 'error');
     } finally {
       setBusy(false);
     }
@@ -355,6 +387,73 @@ export function ManagerBillingTab({
                         <Download className="w-4 h-4" /> Download PDF
                       </button>
                     </div>
+
+                    {/* Restaurant Payment QR Code + Pending Customer Claims */}
+                    {activeBill.upiPaymentUri && activeBill.balanceDue > 0 && (
+                      <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4 no-print">
+                        <div className="p-2.5 bg-white rounded-xl border border-amber-200 shrink-0">
+                          <QRCodeCanvas value={activeBill.upiPaymentUri} size={120} level="M" />
+                        </div>
+                        <div className="text-xs space-y-1">
+                          <div className="font-bold text-sm text-cardamom flex items-center gap-1.5">
+                            <QrCode className="w-4 h-4 text-saffron" />
+                            Customer UPI Payment QR Ready
+                          </div>
+                          <p className="text-stone-600">
+                            UPI ID: <span className="font-mono font-semibold">{settings?.upiId}</span> • Payable:{' '}
+                            <span className="font-mono font-bold">{formatCurrency(activeBill.balanceDue, currency)}</span>
+                          </p>
+                          <p className="text-[11px] text-amber-900">
+                            Customers can also scan this QR from their table menu and submit their transaction reference for your confirmation.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeBill.payments.some((p) => p.gatewayStatus === 'GATEWAY_PENDING') && (
+                      <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2.5 no-print">
+                        <div className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-saffron" />
+                          Customer Online Payment Claims (Awaiting Verification)
+                        </div>
+                        {activeBill.payments
+                          .filter((p) => p.gatewayStatus === 'GATEWAY_PENDING')
+                          .map((p) => (
+                            <div
+                              key={p.id}
+                              className="bg-white rounded-xl border border-amber-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <div className="font-bold text-sm font-mono">
+                                  {formatCurrency(p.amount, currency)} via {p.paymentMethod}
+                                </div>
+                                <div className="text-stone-600">
+                                  UTR / Ref: <span className="font-mono font-bold text-cardamom">{p.referenceNumber}</span> •{' '}
+                                  {formatDateTime(p.paidAt)}
+                                </div>
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleConfirmCustomerPayment(p.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-basil hover:bg-emerald-700 text-white font-bold flex items-center gap-1"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Payment
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleRejectCustomerPayment(p.id)}
+                                  className="px-3 py-1.5 rounded-lg border border-red-200 text-chili font-bold flex items-center gap-1"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" /> Reject
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
 
                     {/* Record Payment Form */}
                     {activeBill.paymentStatus !== 'PAID' && (

@@ -44,6 +44,7 @@ public final class OrderDtos {
             Long id,
             Long menuItemId,
             String itemName,
+            String itemNameMr,
             BigDecimal unitPrice,
             Integer quantity,
             BigDecimal lineTotal,
@@ -68,6 +69,7 @@ public final class OrderDtos {
             Instant acceptedAt,
             Instant preparingAt,
             Instant readyAt,
+            Instant completedAt,
             Instant servedAt
     ) {}
 

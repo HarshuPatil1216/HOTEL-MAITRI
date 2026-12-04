@@ -62,6 +62,9 @@ public class Order {
     @Column(name = "ready_at")
     private Instant readyAt;
 
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     @Column(name = "served_at")
     private Instant servedAt;
 
@@ -100,6 +103,8 @@ public class Order {
     public void setPreparingAt(Instant preparingAt) { this.preparingAt = preparingAt; }
     public Instant getReadyAt() { return readyAt; }
     public void setReadyAt(Instant readyAt) { this.readyAt = readyAt; }
+    public Instant getCompletedAt() { return completedAt; }
+    public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
     public Instant getServedAt() { return servedAt; }
     public void setServedAt(Instant servedAt) { this.servedAt = servedAt; }
 }

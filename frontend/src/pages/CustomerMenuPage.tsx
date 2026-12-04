@@ -1,28 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { QRCodeCanvas } from 'qrcode.react';
 import {
   Search, ShoppingBag, Plus, Minus, Clock, CheckCircle2, Sparkles,
-  UtensilsCrossed, Star, X, Receipt, AlertCircle, Wifi, Tag
+  UtensilsCrossed, Star, X, Receipt, AlertCircle, Wifi, Tag, Languages, QrCode, ShieldCheck
 } from 'lucide-react';
 import { api, getApiErrorMessage } from '../lib/api';
 import { subscribeTopic } from '../lib/websocket';
 import { formatCurrency, formatTimeAgo } from '../lib/format';
 import { useToast } from '../context/ToastContext';
 import { VegBadge } from '../components/VegBadge';
-import { MenuItem, Order, PublicMenuPayload } from '../types';
+import { MenuGroup, MenuItem, Order, PublicMenuPayload } from '../types';
+
+type Lang = 'en' | 'mr';
 
 export function CustomerMenuPage() {
   const [searchParams] = useSearchParams();
   const params = useParams();
   const qrToken = params.qrToken || searchParams.get('t') || '';
 
+  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('hm_lang') === 'mr' ? 'mr' : 'en'));
   const [payload, setPayload] = useState<PublicMenuPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsLive, setWsLive] = useState(false);
 
+  const [mainGroup, setMainGroup] = useState<'ALL' | MenuGroup>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<number | 'ALL'>('ALL');
-  const [dietFilter, setDietFilter] = useState<'ALL' | 'VEG' | 'NON_VEG'>('ALL');
   const [search, setSearch] = useState('');
   const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
 
@@ -33,6 +37,12 @@ export function CustomerMenuPage() {
   const [placing, setPlacing] = useState(false);
   const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'feedback'>('menu');
 
+  // Online payment claim state
+  const [txnRef, setTxnRef] = useState('');
+  const [payClaimAmount, setPayClaimAmount] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [submittingPay, setSubmittingPay] = useState(false);
+
   // Feedback state
   const [foodRating, setFoodRating] = useState(5);
   const [serviceRating, setServiceRating] = useState(5);
@@ -42,6 +52,12 @@ export function CustomerMenuPage() {
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
 
   const { showToast } = useToast();
+
+  const toggleLanguage = () => {
+    const next: Lang = lang === 'en' ? 'mr' : 'en';
+    setLang(next);
+    localStorage.setItem('hm_lang', next);
+  };
 
   const loadMenu = useCallback(async () => {
     if (!qrToken) {
@@ -54,6 +70,9 @@ export function CustomerMenuPage() {
       setPayload(res.data);
       if (res.data.sessionOrders.length === 0) {
         setFeedbackSubmitted(false);
+      }
+      if (res.data.activeBill && res.data.activeBill.balanceDue > 0) {
+        setPayClaimAmount((prev) => prev || String(res.data.activeBill!.balanceDue));
       }
       setError(null);
     } catch (err) {
@@ -73,31 +92,79 @@ export function CustomerMenuPage() {
       `/topic/table/${qrToken}`,
       (event) => {
         void loadMenu();
-        if (event.eventType === 'ORDER_READY' && event.order) {
-          showToast(`Order ${event.order.orderNumber} is Ready!`, 'success');
+        if (event.eventType === 'ORDER_COMPLETED' && event.order) {
+          showToast(
+            lang === 'mr'
+              ? `तुमची ऑर्डर ${event.order.orderNumber} पूर्ण झाली आहे!`
+              : `Order ${event.order.orderNumber} is Completed!`,
+            'success'
+          );
+        } else if (event.eventType === 'ORDER_READY' && event.order) {
+          showToast(
+            lang === 'mr'
+              ? `ऑर्डर ${event.order.orderNumber} तयार आहे!`
+              : `Order ${event.order.orderNumber} is Ready!`,
+            'success'
+          );
+        } else if (event.eventType === 'PAYMENT_VERIFIED') {
+          showToast(
+            lang === 'mr' ? 'तुमचे पेमेंट मॅनेजरने सत्यापित केले आहे!' : 'Your payment has been verified by the Manager!',
+            'success'
+          );
         } else if (event.eventType === 'BILL_CLOSED') {
-          showToast('Thank you! Your session bill has been closed.', 'info');
+          showToast(
+            lang === 'mr' ? 'धन्यवाद! तुमचे बिल पूर्ण झाले आहे.' : 'Thank you! Your session bill has been closed.',
+            'info'
+          );
         }
       },
       setWsLive
     );
-  }, [qrToken, loadMenu, showToast]);
+  }, [qrToken, loadMenu, showToast, lang]);
+
+  // Subcategories filtered by selected mainGroup (VEG, NON_VEG, DRINKS)
+  const visibleSubCategories = useMemo(() => {
+    if (!payload) return [];
+    const nonRoot = payload.categories.filter(
+      (c) => !['VEG', 'NON-VEG', 'NON_VEG', 'DRINKS'].includes(c.name.toUpperCase())
+    );
+    if (mainGroup === 'DRINKS') {
+      return nonRoot.filter((c) => c.mainGroup === 'DRINKS');
+    }
+    if (mainGroup === 'VEG' || mainGroup === 'NON_VEG') {
+      return nonRoot.filter((c) => c.mainGroup !== 'DRINKS');
+    }
+    return nonRoot;
+  }, [payload, mainGroup]);
 
   const filteredItems = useMemo(() => {
     if (!payload) return [];
     const q = search.trim().toLowerCase();
     return payload.items.filter((item) => {
+      if (mainGroup === 'DRINKS') {
+        if (item.mainGroup !== 'DRINKS') return false;
+      } else if (mainGroup === 'VEG') {
+        if (item.mainGroup === 'DRINKS' || item.dietaryType !== 'VEG') return false;
+      } else if (mainGroup === 'NON_VEG') {
+        if (item.mainGroup === 'DRINKS' || item.dietaryType !== 'NON_VEG') return false;
+      }
       if (selectedCategory !== 'ALL' && item.categoryId !== selectedCategory) return false;
-      if (dietFilter !== 'ALL' && item.dietaryType !== dietFilter) return false;
-      if (q && !item.name.toLowerCase().includes(q) && !(item.description || '').toLowerCase().includes(q)) return false;
+      if (q) {
+        const hay = `${item.name} ${item.nameMr || ''} ${item.description || ''} ${item.descriptionMr || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [payload, selectedCategory, dietFilter, search]);
+  }, [payload, mainGroup, selectedCategory, search]);
 
   const cartEntries = Object.values(cart);
   const cartCount = cartEntries.reduce((acc, e) => acc + e.qty, 0);
   const cartTotal = cartEntries.reduce((acc, e) => acc + e.item.price * e.qty, 0);
   const currency = payload?.restaurant.currencySymbol || '₹';
+
+  const getItemTitle = (item: MenuItem) => (lang === 'mr' && item.nameMr ? item.nameMr : item.name);
+  const getItemDesc = (item: MenuItem) => (lang === 'mr' && item.descriptionMr ? item.descriptionMr : item.description || '');
+  const getCatLabel = (cat: { name: string; nameMr: string | null }) => (lang === 'mr' && cat.nameMr ? cat.nameMr : cat.name);
 
   const updateCart = (item: MenuItem, delta: number) => {
     if (!item.available && delta > 0) return;
@@ -136,12 +203,44 @@ export function CustomerMenuPage() {
       setSpecialInstructions('');
       setCartOpen(false);
       setActiveTab('orders');
-      showToast(`Order ${res.data.orderNumber} sent to kitchen!`, 'success');
+      showToast(
+        lang === 'mr'
+          ? `ऑर्डर ${res.data.orderNumber} स्वयंपाकघरात पाठवली!`
+          : `Order ${res.data.orderNumber} sent to kitchen!`,
+        'success'
+      );
       await loadMenu();
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Could not place order'), 'error');
     } finally {
       setPlacing(false);
+    }
+  };
+
+  const handleSubmitOnlinePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payload?.activeBill) return;
+    setSubmittingPay(true);
+    try {
+      await api.post('/api/public/bills/submit-payment', {
+        qrToken,
+        amount: Number(payClaimAmount || payload.activeBill.balanceDue),
+        referenceNumber: txnRef.trim(),
+        notes: payNotes.trim() || null,
+      });
+      setTxnRef('');
+      setPayNotes('');
+      showToast(
+        lang === 'mr'
+          ? 'पेमेंट संदर्भ सबमिट केला. मॅनेजर पडताळणीनंतर बिल अपडेट होईल.'
+          : 'Transaction reference submitted! Pending Manager verification.',
+        'info'
+      );
+      await loadMenu();
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Could not submit payment reference'), 'error');
+    } finally {
+      setSubmittingPay(false);
     }
   };
 
@@ -157,7 +256,7 @@ export function CustomerMenuPage() {
         customerName: customerName.trim() || null,
       });
       setFeedbackSubmitted(true);
-      showToast('Thank you for your valuable feedback!', 'success');
+      showToast(lang === 'mr' ? 'तुमच्या अभिप्रायाबद्दल धन्यवाद!' : 'Thank you for your valuable feedback!', 'success');
     } catch (err) {
       showToast(getApiErrorMessage(err, 'Could not submit feedback'), 'error');
     }
@@ -195,31 +294,44 @@ export function CustomerMenuPage() {
       {/* Restaurant Brand Header */}
       <header className="bg-cardamom text-sand px-4 pt-5 pb-4 sticky top-0 z-30 shadow-sm">
         <div className="max-w-3xl mx-auto">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
               {payload.restaurant.logoUrl ? (
                 <img
                   src={payload.restaurant.logoUrl}
                   alt={payload.restaurant.restaurantName}
-                  className="w-10 h-10 rounded-xl object-cover bg-stone-800"
+                  className="w-10 h-10 rounded-xl object-cover bg-stone-800 shrink-0"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-xl bg-stone-800 flex items-center justify-center text-saffron">
+                <div className="w-10 h-10 rounded-xl bg-stone-800 flex items-center justify-center text-saffron shrink-0">
                   <UtensilsCrossed className="w-5 h-5" />
                 </div>
               )}
-              <div>
-                <h1 className="font-serif text-lg sm:text-xl font-bold leading-tight">
+              <div className="min-w-0">
+                <h1 className="font-serif text-lg sm:text-xl font-bold leading-tight truncate">
                   {payload.restaurant.restaurantName}
                 </h1>
-                <p className="text-xs text-stone-300">
-                  Table #{payload.table.tableNumber} • {payload.table.displayName}
+                <p className="text-xs text-stone-300 truncate">
+                  {lang === 'mr' ? `टेबल #${payload.table.tableNumber}` : `Table #${payload.table.tableNumber}`} • {payload.table.displayName}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-stone-800 text-stone-200">
-              <Wifi className={`w-3.5 h-3.5 ${wsLive ? 'text-emerald-400' : 'text-stone-400'}`} />
-              {wsLive ? 'Live' : 'Sync'}
+
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Bilingual Language Toggle */}
+              <button
+                type="button"
+                onClick={toggleLanguage}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-saffron text-white text-xs font-bold shadow-sm hover:bg-orange-600 transition"
+              >
+                <Languages className="w-3.5 h-3.5" />
+                {lang === 'en' ? 'मराठी' : 'English'}
+              </button>
+
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-stone-800 text-stone-200">
+                <Wifi className={`w-3.5 h-3.5 ${wsLive ? 'text-emerald-400' : 'text-stone-400'}`} />
+                {wsLive ? 'Live' : 'Sync'}
+              </div>
             </div>
           </div>
 
@@ -231,7 +343,7 @@ export function CustomerMenuPage() {
                 activeTab === 'menu' ? 'bg-saffron text-white' : 'text-stone-300 hover:text-white'
               }`}
             >
-              Menu ({payload.items.length})
+              {lang === 'mr' ? `मेनू (${payload.items.length})` : `Menu (${payload.items.length})`}
             </button>
             <button
               onClick={() => setActiveTab('orders')}
@@ -239,7 +351,7 @@ export function CustomerMenuPage() {
                 activeTab === 'orders' ? 'bg-saffron text-white' : 'text-stone-300 hover:text-white'
               }`}
             >
-              My Orders ({payload.sessionOrders.length})
+              {lang === 'mr' ? `माझ्या ऑर्डर्स (${payload.sessionOrders.length})` : `Orders & Bill (${payload.sessionOrders.length})`}
             </button>
             <button
               onClick={() => setActiveTab('feedback')}
@@ -247,13 +359,13 @@ export function CustomerMenuPage() {
                 activeTab === 'feedback' ? 'bg-saffron text-white' : 'text-stone-300 hover:text-white'
               }`}
             >
-              Feedback
+              {lang === 'mr' ? 'अभिप्राय' : 'Feedback'}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 pt-4 space-y-5">
+      <main className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
         {activeTab === 'menu' && (
           <>
             {/* Active Offers Strip */}
@@ -277,40 +389,50 @@ export function CustomerMenuPage() {
               </div>
             )}
 
-            {/* Search & Dietary Filter */}
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search biryani, paneer, coffee..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-saffron/40"
-                />
-              </div>
-              <div className="flex gap-1.5 bg-white border border-stone-200 p-1 rounded-xl shrink-0">
-                {(['ALL', 'VEG', 'NON_VEG'] as const).map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDietFilter(d)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      dietFilter === d
-                        ? d === 'VEG'
-                          ? 'bg-basil text-white'
-                          : d === 'NON_VEG'
-                            ? 'bg-chili text-white'
+            {/* Main Category Tabs: ALL / VEG / NON-VEG / DRINKS */}
+            <div className="grid grid-cols-4 gap-2 bg-white border border-stone-200 p-1.5 rounded-2xl shadow-sm">
+              {[
+                { key: 'ALL' as const, en: 'All', mr: 'सर्व' },
+                { key: 'VEG' as const, en: 'VEG', mr: 'व्हेज' },
+                { key: 'NON_VEG' as const, en: 'NON-VEG', mr: 'नॉन-व्हेज' },
+                { key: 'DRINKS' as const, en: 'DRINKS', mr: 'पेये' },
+              ].map((g) => (
+                <button
+                  key={g.key}
+                  onClick={() => {
+                    setMainGroup(g.key);
+                    setSelectedCategory('ALL');
+                  }}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold transition ${
+                    mainGroup === g.key
+                      ? g.key === 'VEG'
+                        ? 'bg-basil text-white'
+                        : g.key === 'NON_VEG'
+                          ? 'bg-chili text-white'
+                          : g.key === 'DRINKS'
+                            ? 'bg-sky-700 text-white'
                             : 'bg-cardamom text-sand'
-                        : 'text-stone-600'
-                    }`}
-                  >
-                    {d === 'ALL' ? 'All' : d === 'VEG' ? 'Veg' : 'Non-Veg'}
-                  </button>
-                ))}
-              </div>
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  {lang === 'mr' ? g.mr : g.en}
+                </button>
+              ))}
             </div>
 
-            {/* Category Chips */}
+            {/* Search */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={lang === 'mr' ? 'बिर्याणी, पनीर, ज्यूस शोधा...' : 'Search biryani, paneer, mocktails...'}
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-saffron/40"
+              />
+            </div>
+
+            {/* Subcategory Chips (shows Cold Drinks, Juices, Water, Mocktails under DRINKS!) */}
             <div className="flex gap-2 overflow-x-auto pb-1">
               <button
                 onClick={() => setSelectedCategory('ALL')}
@@ -320,9 +442,9 @@ export function CustomerMenuPage() {
                     : 'bg-white text-stone-700 border-stone-200'
                 }`}
               >
-                All Categories
+                {lang === 'mr' ? 'सर्व प्रकार' : mainGroup === 'DRINKS' ? 'All Drinks' : 'All Categories'}
               </button>
-              {payload.categories.map((c) => (
+              {visibleSubCategories.map((c) => (
                 <button
                   key={c.id}
                   onClick={() => setSelectedCategory(c.id)}
@@ -332,7 +454,7 @@ export function CustomerMenuPage() {
                       : 'bg-white text-stone-700 border-stone-200'
                   }`}
                 >
-                  {c.name}
+                  {getCatLabel(c)}
                 </button>
               ))}
             </div>
@@ -340,7 +462,7 @@ export function CustomerMenuPage() {
             {/* Menu Items Grid */}
             {filteredItems.length === 0 ? (
               <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center text-stone-500 text-sm">
-                No dishes match your filter. Try clearing search or category selection.
+                {lang === 'mr' ? 'या विभागात कोणतेही पदार्थ सापडले नाहीत.' : 'No dishes match your filter. Try clearing search or category selection.'}
               </div>
             ) : (
               <div className="grid sm:grid-cols-2 gap-3.5">
@@ -361,7 +483,7 @@ export function CustomerMenuPage() {
                         {item.imageUrl ? (
                           <img
                             src={item.imageUrl}
-                            alt={item.name}
+                            alt={getItemTitle(item)}
                             className="w-full h-full object-cover"
                             loading="lazy"
                           />
@@ -372,7 +494,7 @@ export function CustomerMenuPage() {
                         )}
                         {item.featured && (
                           <span className="absolute top-1.5 left-1.5 bg-saffron text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                            Best
+                            {lang === 'mr' ? 'खास' : 'Best'}
                           </span>
                         )}
                       </button>
@@ -382,7 +504,7 @@ export function CustomerMenuPage() {
                           <div className="flex items-center gap-1.5 mb-1">
                             <VegBadge type={item.dietaryType} />
                             <span className="text-[11px] font-medium text-stone-500 truncate">
-                              {item.categoryName}
+                              {lang === 'mr' && item.categoryNameMr ? item.categoryNameMr : item.categoryName}
                             </span>
                           </div>
                           <button
@@ -390,10 +512,10 @@ export function CustomerMenuPage() {
                             onClick={() => setDetailItem(item)}
                             className="font-semibold text-sm text-cardamom text-left hover:text-saffron line-clamp-1"
                           >
-                            {item.name}
+                            {getItemTitle(item)}
                           </button>
                           <p className="text-xs text-stone-500 line-clamp-2 mt-0.5">
-                            {item.description}
+                            {getItemDesc(item)}
                           </p>
                         </div>
 
@@ -403,13 +525,13 @@ export function CustomerMenuPage() {
                               {formatCurrency(item.price, currency)}
                             </span>
                             <span className="text-[10px] text-stone-400 block">
-                              ~{item.preparationTimeMins} mins
+                              ~{item.preparationTimeMins} {lang === 'mr' ? 'मिनिटे' : 'mins'}
                             </span>
                           </div>
 
                           {!item.available ? (
                             <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-stone-100 text-stone-500">
-                              Out of Stock
+                              {lang === 'mr' ? 'संपले' : 'Out of Stock'}
                             </span>
                           ) : qtyInCart === 0 ? (
                             <button
@@ -417,7 +539,7 @@ export function CustomerMenuPage() {
                               onClick={() => updateCart(item, 1)}
                               className="px-3.5 py-1.5 rounded-xl bg-orange-50 text-saffron border border-orange-200 hover:bg-saffron hover:text-white text-xs font-bold transition"
                             >
-                              + Add
+                              {lang === 'mr' ? '+ जोडा' : '+ Add'}
                             </button>
                           ) : (
                             <div className="inline-flex items-center gap-2 bg-saffron text-white rounded-xl px-2 py-1">
@@ -456,14 +578,16 @@ export function CustomerMenuPage() {
             <div className="bg-white rounded-2xl border border-stone-200 p-4 flex items-center justify-between shadow-sm">
               <div>
                 <p className="text-xs text-stone-500 font-medium">
-                  Active Table Session {payload.table.activeSessionCode ? `(${payload.table.activeSessionCode})` : ''}
+                  {lang === 'mr' ? 'सक्रिय टेबल सेशन' : 'Active Table Session'}{' '}
+                  {payload.table.activeSessionCode ? `(${payload.table.activeSessionCode})` : ''}
                 </p>
                 <p className="text-lg font-bold font-mono tabular-nums mt-0.5">
-                  Running Total: {formatCurrency(payload.activeBill?.grandTotal ?? sessionRunningTotal, currency)}
+                  {lang === 'mr' ? 'एकूण रक्कम: ' : 'Running Total: '}
+                  {formatCurrency(payload.activeBill?.grandTotal ?? sessionRunningTotal, currency)}
                 </p>
                 {payload.activeBill && (
                   <p className="text-xs text-stone-600 mt-0.5">
-                    Bill #{payload.activeBill.billNumber} • GST {payload.activeBill.gstPercentage}% included • Status:{' '}
+                    Bill #{payload.activeBill.billNumber} • GST {payload.activeBill.gstPercentage}% • Status:{' '}
                     <span className="font-semibold">{payload.activeBill.paymentStatus}</span>
                   </p>
                 )}
@@ -471,18 +595,152 @@ export function CustomerMenuPage() {
               <Receipt className="w-8 h-8 text-saffron shrink-0" />
             </div>
 
+            {/* Online Bill Payment QR & Transaction Reference Section */}
+            {payload.activeBill && payload.activeBill.billStatus === 'OPEN' && (
+              <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <QrCode className="w-5 h-5 text-saffron" />
+                    <h3 className="font-serif text-lg font-bold">
+                      {lang === 'mr' ? 'ऑनलाइन बिल पेमेंट (UPI QR)' : 'Online Bill Payment (UPI QR)'}
+                    </h3>
+                  </div>
+                  <span className="font-mono font-bold text-sm text-chili">
+                    {lang === 'mr' ? 'येणे बाकी: ' : 'Due: '}
+                    {formatCurrency(payload.activeBill.balanceDue, currency)}
+                  </span>
+                </div>
+
+                {payload.activeBill.balanceDue > 0 ? (
+                  <>
+                    {payload.activeBill.upiPaymentUri ? (
+                      <div className="flex flex-col sm:flex-row items-center gap-5 bg-stone-50 rounded-2xl p-4 border border-stone-200">
+                        <div className="p-3 bg-white rounded-xl border border-stone-200 shrink-0">
+                          <QRCodeCanvas value={payload.activeBill.upiPaymentUri} size={160} level="M" />
+                        </div>
+                        <div className="text-xs text-stone-600 space-y-1.5 text-center sm:text-left">
+                          <div className="font-bold text-sm text-cardamom">
+                            {lang === 'mr'
+                              ? 'कोणत्याही UPI अ‍ॅपने QR कोड स्कॅन करा'
+                              : 'Scan QR with GPay, PhonePe, Paytm or BHIM'}
+                          </div>
+                          <div>
+                            UPI ID: <span className="font-mono font-semibold text-cardamom">{payload.restaurant.upiId}</span>
+                          </div>
+                          <div>
+                            Amount: <span className="font-mono font-bold text-cardamom">{formatCurrency(payload.activeBill.balanceDue, currency)}</span>
+                          </div>
+                          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                            {lang === 'mr'
+                              ? 'पेमेंट केल्यानंतर खालील ट्रान्झॅक्शन संदर्भ (UTR) नंबर भरा. मॅनेजर पडताळणीनंतर पेमेंट पूर्ण होईल.'
+                              : 'After paying, enter your UPI Transaction Reference (UTR) below. Payment is finalized only after Manager verification.'}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-stone-500 bg-stone-50 rounded-xl p-3">
+                        {lang === 'mr'
+                          ? 'ऑनलाइन UPI QR सेट केलेला नाही. कृपया काउंटरवर पेमेंट करा.'
+                          : 'Restaurant UPI ID is not configured yet. Please settle payment with the Manager.'}
+                      </p>
+                    )}
+
+                    <form onSubmit={handleSubmitOnlinePayment} className="grid sm:grid-cols-3 gap-3 items-end">
+                      <div>
+                        <label className="block text-xs font-semibold text-stone-600 mb-1">
+                          {lang === 'mr' ? `भरलेली रक्कम (${currency})` : `Amount Paid (${currency})`}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="1"
+                          required
+                          value={payClaimAmount}
+                          onChange={(e) => setPayClaimAmount(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-stone-600 mb-1">
+                          {lang === 'mr' ? 'UPI / ट्रान्झॅक्शन संदर्भ (UTR)' : 'Transaction Reference / UTR'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={4}
+                          value={txnRef}
+                          onChange={(e) => setTxnRef(e.target.value)}
+                          placeholder="e.g. 409812345678"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm font-mono"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={submittingPay}
+                        className="py-2.5 px-4 rounded-xl bg-saffron hover:bg-orange-700 text-white font-bold text-xs"
+                      >
+                        {submittingPay
+                          ? 'Submitting...'
+                          : lang === 'mr'
+                            ? 'संदर्भ सबमिट करा'
+                            : 'Submit Reference'}
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2 text-sm font-bold text-basil bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                    <ShieldCheck className="w-5 h-5" />
+                    {lang === 'mr' ? 'संपूर्ण बिल पेमेंट सत्यापित झाले आहे!' : 'Full bill payment verified!'}
+                  </div>
+                )}
+
+                {payload.activeBill.payments.length > 0 && (
+                  <div className="border-t border-stone-100 pt-3 space-y-1.5">
+                    <div className="text-xs font-bold text-stone-600">
+                      {lang === 'mr' ? 'पेमेंट नोंदी' : 'Payment Records'}
+                    </div>
+                    {payload.activeBill.payments.map((p) => (
+                      <div key={p.id} className="flex items-center justify-between text-xs bg-stone-50 rounded-lg px-3 py-2">
+                        <div>
+                          <span className="font-mono font-bold">{formatCurrency(p.amount, currency)}</span> • {p.paymentMethod}
+                          {p.referenceNumber ? ` (Ref: ${p.referenceNumber})` : ''}
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                            p.gatewayStatus === 'GATEWAY_PENDING'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {p.gatewayStatus === 'GATEWAY_PENDING'
+                            ? lang === 'mr'
+                              ? 'मॅनेजर पडताळणी प्रलंबित'
+                              : 'Pending Manager Verification'
+                            : lang === 'mr'
+                              ? 'सत्यापित'
+                              : 'Verified'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {payload.sessionOrders.length === 0 ? (
               <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2">
                 <Sparkles className="w-8 h-8 text-saffron mx-auto" />
-                <h3 className="font-semibold text-base">No orders placed yet</h3>
+                <h3 className="font-semibold text-base">
+                  {lang === 'mr' ? 'अद्याप कोणतीही ऑर्डर नाही' : 'No orders placed yet'}
+                </h3>
                 <p className="text-xs text-stone-500">
-                  Add delicious dishes from the menu to start your table session.
+                  {lang === 'mr' ? 'मेनूमधून आवडते पदार्थ निवडा.' : 'Add delicious dishes from the menu to start your table session.'}
                 </p>
                 <button
                   onClick={() => setActiveTab('menu')}
                   className="mt-2 px-4 py-2 rounded-xl bg-saffron text-white text-xs font-semibold"
                 >
-                  Browse Menu
+                  {lang === 'mr' ? 'मेनू पहा' : 'Browse Menu'}
                 </button>
               </div>
             ) : (
@@ -490,7 +748,9 @@ export function CustomerMenuPage() {
                 {payload.sessionOrders.map((order) => (
                   <div
                     key={order.id}
-                    className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-3"
+                    className={`bg-white rounded-2xl border p-4 shadow-sm space-y-3 ${
+                      order.status === 'COMPLETED' ? 'border-basil/50' : 'border-stone-200'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div>
@@ -504,7 +764,7 @@ export function CustomerMenuPage() {
                       </div>
                       <span
                         className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                          order.status === 'READY'
+                          order.status === 'COMPLETED' || order.status === 'READY'
                             ? 'bg-emerald-100 text-emerald-800'
                             : order.status === 'PREPARING'
                               ? 'bg-orange-100 text-orange-800'
@@ -513,7 +773,7 @@ export function CustomerMenuPage() {
                                 : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {order.status}
+                        {order.status === 'COMPLETED' && lang === 'mr' ? 'पूर्ण झाले (COMPLETED)' : order.status}
                       </span>
                     </div>
 
@@ -521,7 +781,8 @@ export function CustomerMenuPage() {
                       {order.items.map((it) => (
                         <div key={it.id} className="py-1.5 flex justify-between">
                           <span>
-                            <span className="font-semibold">{it.quantity}×</span> {it.itemName}
+                            <span className="font-semibold">{it.quantity}×</span>{' '}
+                            {lang === 'mr' && it.itemNameMr ? it.itemNameMr : it.itemName}
                           </span>
                           <span className="font-mono tabular-nums text-stone-700">
                             {formatCurrency(it.lineTotal, currency)}
@@ -537,7 +798,7 @@ export function CustomerMenuPage() {
                     )}
 
                     <div className="flex justify-between items-center pt-1 border-t border-stone-100 text-xs">
-                      <span className="text-stone-500">Order Subtotal</span>
+                      <span className="text-stone-500">{lang === 'mr' ? 'ऑर्डर एकूण' : 'Order Subtotal'}</span>
                       <span className="font-mono font-bold tabular-nums">
                         {formatCurrency(order.subtotalAmount, currency)}
                       </span>
@@ -554,24 +815,30 @@ export function CustomerMenuPage() {
             {feedbackSubmitted ? (
               <div className="text-center py-6 space-y-2">
                 <CheckCircle2 className="w-10 h-10 text-basil mx-auto" />
-                <h3 className="font-serif text-xl font-bold">Thank You!</h3>
+                <h3 className="font-serif text-xl font-bold">{lang === 'mr' ? 'धन्यवाद!' : 'Thank You!'}</h3>
                 <p className="text-sm text-stone-600">
-                  Your feedback helps {payload.restaurant.restaurantName} serve you even better.
+                  {lang === 'mr'
+                    ? 'तुमच्या अभिप्रायामुळे आम्ही सेवा अधिक उत्तम करू शकतो.'
+                    : `Your feedback helps ${payload.restaurant.restaurantName} serve you even better.`}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleSubmitFeedback} className="space-y-4">
                 <div>
-                  <h2 className="font-serif text-xl font-bold">Rate Your Dining Experience</h2>
+                  <h2 className="font-serif text-xl font-bold">
+                    {lang === 'mr' ? 'तुमचा अनुभव कसा होता?' : 'Rate Your Dining Experience'}
+                  </h2>
                   <p className="text-xs text-stone-500 mt-0.5">
-                    Available once you have an active order on Table #{payload.table.tableNumber}.
+                    {lang === 'mr'
+                      ? `टेबल #${payload.table.tableNumber} साठी अभिप्राय नोंदवा.`
+                      : `Available once you have an active order on Table #${payload.table.tableNumber}.`}
                   </p>
                 </div>
 
                 {[
-                  { label: 'Food Quality', val: foodRating, set: setFoodRating },
-                  { label: 'Service Speed & Courtesy', val: serviceRating, set: setServiceRating },
-                  { label: 'Overall Experience', val: overallRating, set: setOverallRating },
+                  { label: lang === 'mr' ? 'जेवणाची चव' : 'Food Quality', val: foodRating, set: setFoodRating },
+                  { label: lang === 'mr' ? 'सेवा आणि तत्परता' : 'Service Speed & Courtesy', val: serviceRating, set: setServiceRating },
+                  { label: lang === 'mr' ? 'एकूण अनुभव' : 'Overall Experience', val: overallRating, set: setOverallRating },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium">{row.label}</span>
@@ -595,7 +862,9 @@ export function CustomerMenuPage() {
                 ))}
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-600 mb-1">Your Name (Optional)</label>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">
+                    {lang === 'mr' ? 'तुमचे नाव (ऐच्छिक)' : 'Your Name (Optional)'}
+                  </label>
                   <input
                     type="text"
                     value={customerName}
@@ -606,7 +875,9 @@ export function CustomerMenuPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-stone-600 mb-1">Comments (Optional)</label>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">
+                    {lang === 'mr' ? 'सूचना / अभिप्राय (ऐच्छिक)' : 'Comments (Optional)'}
+                  </label>
                   <textarea
                     rows={3}
                     value={feedbackComment}
@@ -620,7 +891,7 @@ export function CustomerMenuPage() {
                   type="submit"
                   className="w-full py-3 rounded-xl bg-saffron text-white font-semibold text-sm hover:bg-orange-700 transition"
                 >
-                  Submit Feedback
+                  {lang === 'mr' ? 'अभिप्राय पाठवा' : 'Submit Feedback'}
                 </button>
               </form>
             )}
@@ -640,13 +911,17 @@ export function CustomerMenuPage() {
                 <ShoppingBag className="w-4 h-4" />
               </div>
               <div className="text-left">
-                <div className="text-xs text-stone-300">{cartCount} item(s) in cart</div>
+                <div className="text-xs text-stone-300">
+                  {cartCount} {lang === 'mr' ? 'पदार्थ कार्टमध्ये' : 'item(s) in cart'}
+                </div>
                 <div className="font-mono font-bold text-sm tabular-nums">
                   {formatCurrency(cartTotal, currency)}
                 </div>
               </div>
             </div>
-            <span className="text-sm font-bold text-saffron">Review &amp; Order →</span>
+            <span className="text-sm font-bold text-saffron">
+              {lang === 'mr' ? 'ऑर्डर तपासा →' : 'Review & Order →'}
+            </span>
           </button>
         </div>
       )}
@@ -656,22 +931,29 @@ export function CustomerMenuPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-2xl">
             {detailItem.imageUrl && (
-              <img src={detailItem.imageUrl} alt={detailItem.name} className="w-full h-52 object-cover" />
+              <img src={detailItem.imageUrl} alt={getItemTitle(detailItem)} className="w-full h-52 object-cover" />
             )}
             <div className="p-5 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
                     <VegBadge type={detailItem.dietaryType} />
-                    <span className="text-xs text-stone-500">{detailItem.categoryName}</span>
+                    <span className="text-xs text-stone-500">
+                      {lang === 'mr' && detailItem.categoryNameMr ? detailItem.categoryNameMr : detailItem.categoryName}
+                    </span>
                   </div>
-                  <h3 className="font-serif text-xl font-bold">{detailItem.name}</h3>
+                  <h3 className="font-serif text-xl font-bold">{getItemTitle(detailItem)}</h3>
+                  {detailItem.nameMr && (
+                    <p className="text-xs text-stone-500">
+                      {lang === 'mr' ? detailItem.name : detailItem.nameMr}
+                    </p>
+                  )}
                 </div>
                 <button onClick={() => setDetailItem(null)} className="p-1.5 rounded-lg bg-stone-100">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-sm text-stone-600">{detailItem.description}</p>
+              <p className="text-sm text-stone-600">{getItemDesc(detailItem)}</p>
               <div className="flex items-center justify-between pt-2">
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {formatCurrency(detailItem.price, currency)}
@@ -684,10 +966,12 @@ export function CustomerMenuPage() {
                     }}
                     className="px-5 py-2.5 rounded-xl bg-saffron text-white text-sm font-semibold"
                   >
-                    Add to Cart
+                    {lang === 'mr' ? 'कार्टमध्ये जोडा' : 'Add to Cart'}
                   </button>
                 ) : (
-                  <span className="text-xs font-semibold text-stone-500">Currently Out of Stock</span>
+                  <span className="text-xs font-semibold text-stone-500">
+                    {lang === 'mr' ? 'सध्या उपलब्ध नाही' : 'Currently Out of Stock'}
+                  </span>
                 )}
               </div>
             </div>
@@ -700,7 +984,11 @@ export function CustomerMenuPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center">
           <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-serif text-xl font-bold">Your Order (Table #{payload.table.tableNumber})</h3>
+              <h3 className="font-serif text-xl font-bold">
+                {lang === 'mr'
+                  ? `तुमची ऑर्डर (टेबल #${payload.table.tableNumber})`
+                  : `Your Order (Table #${payload.table.tableNumber})`}
+              </h3>
               <button onClick={() => setCartOpen(false)} className="p-1.5 rounded-lg bg-stone-100">
                 <X className="w-4 h-4" />
               </button>
@@ -712,7 +1000,7 @@ export function CustomerMenuPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <VegBadge type={item.dietaryType} />
-                      <span className="font-semibold text-sm truncate">{item.name}</span>
+                      <span className="font-semibold text-sm truncate">{getItemTitle(item)}</span>
                     </div>
                     <div className="text-xs text-stone-500 font-mono tabular-nums mt-0.5">
                       {formatCurrency(item.price, currency)} × {qty} ={' '}
@@ -734,20 +1022,20 @@ export function CustomerMenuPage() {
 
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Special Cooking Instructions (Optional)
+                {lang === 'mr' ? 'खास सूचना (ऐच्छिक)' : 'Special Cooking Instructions (Optional)'}
               </label>
               <input
                 type="text"
                 value={specialInstructions}
                 onChange={(e) => setSpecialInstructions(e.target.value)}
-                placeholder="e.g., Jain preparation, less spicy, extra raita..."
+                placeholder={lang === 'mr' ? 'उदा. कमी तिखट, जैन...' : 'e.g., Jain preparation, less spicy, extra raita...'}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1">
-                Mobile Number (Optional — for Loyalty Points)
+                {lang === 'mr' ? 'मोबाईल नंबर (ऐच्छिक)' : 'Mobile Number (Optional — for Loyalty Points)'}
               </label>
               <input
                 type="tel"
@@ -759,7 +1047,9 @@ export function CustomerMenuPage() {
             </div>
 
             <div className="bg-stone-50 rounded-xl p-3.5 flex items-center justify-between">
-              <span className="text-sm font-medium text-stone-600">Order Subtotal (Excl. GST)</span>
+              <span className="text-sm font-medium text-stone-600">
+                {lang === 'mr' ? 'ऑर्डर एकूण (GST शिवाय)' : 'Order Subtotal (Excl. GST)'}
+              </span>
               <span className="font-mono text-lg font-bold tabular-nums">
                 {formatCurrency(cartTotal, currency)}
               </span>
@@ -771,7 +1061,13 @@ export function CustomerMenuPage() {
               onClick={handlePlaceOrder}
               className="w-full py-3.5 rounded-xl bg-saffron hover:bg-orange-700 text-white font-bold text-sm transition disabled:opacity-60"
             >
-              {placing ? 'Sending to Kitchen...' : `Place Order (${formatCurrency(cartTotal, currency)})`}
+              {placing
+                ? lang === 'mr'
+                  ? 'ऑर्डर पाठवत आहे...'
+                  : 'Sending to Kitchen...'
+                : lang === 'mr'
+                  ? `ऑर्डर द्या (${formatCurrency(cartTotal, currency)})`
+                  : `Place Order (${formatCurrency(cartTotal, currency)})`}
             </button>
           </div>
         </div>

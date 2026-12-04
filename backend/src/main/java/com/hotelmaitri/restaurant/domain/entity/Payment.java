@@ -37,9 +37,16 @@ public class Payment {
     @Column(name = "gateway_status", nullable = false, length = 30)
     private GatewayStatus gatewayStatus = GatewayStatus.MANUAL_RECORDED;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "recorded_by_user_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recorded_by_user_id")
     private User recordedByUser;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "verified_by_user_id")
+    private User verifiedByUser;
+
+    @Column(name = "verified_at")
+    private Instant verifiedAt;
 
     @Column(name = "paid_at", nullable = false, updatable = false)
     private Instant paidAt = Instant.now();
@@ -65,6 +72,10 @@ public class Payment {
     public void setGatewayStatus(GatewayStatus gatewayStatus) { this.gatewayStatus = gatewayStatus; }
     public User getRecordedByUser() { return recordedByUser; }
     public void setRecordedByUser(User recordedByUser) { this.recordedByUser = recordedByUser; }
+    public User getVerifiedByUser() { return verifiedByUser; }
+    public void setVerifiedByUser(User verifiedByUser) { this.verifiedByUser = verifiedByUser; }
+    public Instant getVerifiedAt() { return verifiedAt; }
+    public void setVerifiedAt(Instant verifiedAt) { this.verifiedAt = verifiedAt; }
     public Instant getPaidAt() { return paidAt; }
     public void setPaidAt(Instant paidAt) { this.paidAt = paidAt; }
     public String getNotes() { return notes; }

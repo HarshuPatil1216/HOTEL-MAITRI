@@ -87,4 +87,9 @@ public class PublicCustomerController {
     public RestaurantDtos.FeedbackResponse submitFeedback(@Valid @RequestBody RestaurantDtos.FeedbackRequest request) {
         return feedbackService.submitFeedback(request);
     }
+
+    @PostMapping("/bills/submit-payment")
+    public BillingDtos.BillResponse submitOnlinePayment(@Valid @RequestBody BillingDtos.CustomerSubmitPaymentRequest request) {
+        return billingService.submitCustomerOnlinePayment(request);
+    }
 }

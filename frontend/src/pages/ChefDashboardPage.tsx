@@ -46,7 +46,7 @@ export function ChefDashboardPage() {
           if (audioEnabled) {
             playKitchenChime();
             if (event.announcementText) {
-              setTimeout(() => speakAnnouncement(event.announcementText!), 450);
+              setTimeout(() => speakAnnouncement(event.announcementText!, 'mr-IN'), 450);
             }
           }
         }
@@ -113,7 +113,7 @@ export function ChefDashboardPage() {
                 setAudioEnabled(next);
                 if (next) {
                   playKitchenChime();
-                  speakAnnouncement('Kitchen audio alerts enabled.');
+                  speakAnnouncement('स्वयंपाकघर मराठी आवाज सूचना सुरू झाल्या आहेत.', 'mr-IN');
                 }
               }}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition border ${
@@ -123,17 +123,17 @@ export function ChefDashboardPage() {
               }`}
             >
               {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-              {audioEnabled ? 'TTS Voice On' : 'Audio Muted'}
+              {audioEnabled ? 'मराठी TTS On' : 'Audio Muted'}
             </button>
 
             <button
               onClick={() => {
                 playKitchenChime();
-                speakAnnouncement('New Order Received. Table Number 1. Two Veg Biryani and One Paneer Tikka.');
+                speakAnnouncement('टेबल नंबर ५ साठी नवीन ऑर्डर आली आहे. दोन पनीर मसाला आणि एक रोटी तयार करा.', 'mr-IN');
               }}
               className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold border border-stone-700"
             >
-              Test Voice
+              Test मराठी Voice
             </button>
 
             <button
@@ -230,7 +230,9 @@ export function ChefDashboardPage() {
                             {item.quantity}×
                           </span>
                           <div className="leading-snug">
-                            <div className="font-semibold text-white">{item.itemName}</div>
+                            <div className="font-semibold text-white">
+                              {item.itemNameMr ? `${item.itemNameMr} (${item.itemName})` : item.itemName}
+                            </div>
                             {item.notes && (
                               <div className="text-xs text-amber-300 mt-0.5">Note: {item.notes}</div>
                             )}
@@ -272,20 +274,25 @@ export function ChefDashboardPage() {
                           Start Preparing
                         </button>
                       )}
-                      {order.status === 'PREPARING' && (
+                      {(order.status === 'PREPARING' || order.status === 'READY') && (
                         <button
                           disabled={updatingId === order.id}
-                          onClick={() => updateOrderStatus(order.id, 'READY')}
+                          onClick={() => updateOrderStatus(order.id, 'COMPLETED')}
                           className="w-full py-3.5 rounded-xl bg-basil hover:bg-emerald-600 text-white font-bold text-base transition flex items-center justify-center gap-2"
                         >
                           <CheckCircle2 className="w-5 h-5" />
-                          Mark Ready to Serve
+                          Mark Completed (पूर्ण)
                         </button>
                       )}
-                      {order.status === 'READY' && (
-                        <div className="w-full py-3 rounded-xl bg-emerald-950 border border-emerald-700 text-emerald-300 font-bold text-sm text-center">
-                          Waiting for Waiter Pickup
-                        </div>
+                      {(order.status === 'NEW' || order.status === 'ACCEPTED') && (
+                        <button
+                          disabled={updatingId === order.id}
+                          onClick={() => updateOrderStatus(order.id, 'COMPLETED')}
+                          className="w-full py-2.5 rounded-xl bg-emerald-800/80 hover:bg-basil text-emerald-100 font-bold text-xs transition flex items-center justify-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          Complete Directly
+                        </button>
                       )}
                     </div>
                   </div>

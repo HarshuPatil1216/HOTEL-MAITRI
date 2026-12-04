@@ -36,7 +36,7 @@ export function ManagerOrdersTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {(['ALL', 'NEW', 'ACCEPTED', 'PREPARING', 'READY', 'SERVED', 'CANCELLED'] as const).map((s) => (
+        {(['ALL', 'NEW', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED', 'SERVED', 'CANCELLED'] as const).map((s) => (
           <button
             key={s}
             onClick={() => setStatusFilter(s)}
@@ -106,22 +106,13 @@ export function ManagerOrdersTab({
                     <ChefHat className="w-3.5 h-3.5" /> Prepare
                   </button>
                 )}
-                {o.status === 'PREPARING' && (
+                {(o.status === 'PREPARING' || o.status === 'READY') && (
                   <button
                     disabled={updatingId === o.id}
-                    onClick={() => changeStatus(o.id, 'READY')}
-                    className="px-2.5 py-1.5 rounded-lg bg-basil text-white text-xs font-semibold"
+                    onClick={() => changeStatus(o.id, 'COMPLETED')}
+                    className="px-2.5 py-1.5 rounded-lg bg-basil text-white text-xs font-semibold flex items-center gap-1"
                   >
-                    Mark Ready
-                  </button>
-                )}
-                {o.status === 'READY' && (
-                  <button
-                    disabled={updatingId === o.id}
-                    onClick={() => changeStatus(o.id, 'SERVED')}
-                    className="px-2.5 py-1.5 rounded-lg bg-cardamom text-sand text-xs font-semibold flex items-center gap-1"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Served
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Complete
                   </button>
                 )}
                 {(o.status === 'NEW' || o.status === 'ACCEPTED' || o.status === 'PREPARING') && (

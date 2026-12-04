@@ -2,6 +2,7 @@ package com.hotelmaitri.restaurant.dto;
 
 import com.hotelmaitri.restaurant.domain.enums.DietaryType;
 import com.hotelmaitri.restaurant.domain.enums.DiscountType;
+import com.hotelmaitri.restaurant.domain.enums.MenuGroup;
 import com.hotelmaitri.restaurant.domain.enums.RoleName;
 import com.hotelmaitri.restaurant.domain.enums.TableStatus;
 import jakarta.validation.constraints.*;
@@ -60,7 +61,11 @@ public final class RestaurantDtos {
 
     public record CategoryRequest(
             @NotBlank String name,
+            String nameMr,
             String description,
+            String descriptionMr,
+            MenuGroup mainGroup,
+            Long parentCategoryId,
             Integer sortOrder,
             boolean active
     ) {}
@@ -68,7 +73,12 @@ public final class RestaurantDtos {
     public record CategoryResponse(
             Long id,
             String name,
+            String nameMr,
             String description,
+            String descriptionMr,
+            MenuGroup mainGroup,
+            Long parentCategoryId,
+            String parentCategoryName,
             Integer sortOrder,
             boolean active
     ) {}
@@ -76,7 +86,9 @@ public final class RestaurantDtos {
     public record MenuItemRequest(
             @NotNull Long categoryId,
             @NotBlank String name,
+            String nameMr,
             String description,
+            String descriptionMr,
             @NotNull @DecimalMin("1.00") BigDecimal price,
             String imageUrl,
             @NotNull DietaryType dietaryType,
@@ -89,8 +101,13 @@ public final class RestaurantDtos {
             Long id,
             Long categoryId,
             String categoryName,
+            String categoryNameMr,
+            MenuGroup mainGroup,
+            Long parentCategoryId,
             String name,
+            String nameMr,
             String description,
+            String descriptionMr,
             BigDecimal price,
             String imageUrl,
             DietaryType dietaryType,

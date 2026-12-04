@@ -121,7 +121,10 @@ class SmartRestaurantIntegrationTest {
         JsonNode order2 = objectMapper.readTree(order2Res.getResponse().getContentAsString());
         assertThat(order2.get("sessionId").asLong()).isEqualTo(session1Id);
 
+        long order2Id = order2.get("id").asLong();
+
         // 6. Chef progresses order1: NEW -> ACCEPTED -> PREPARING -> READY, then Waiter marks SERVED
+        //    AND Chef marks order2 directly COMPLETED (no Waiter confirmation required!)
         mockMvc.perform(patch("/api/chef/orders/" + order1Id + "/status")
                         .header("Authorization", "Bearer " + chefToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -141,6 +144,13 @@ class SmartRestaurantIntegrationTest {
                         .header("Authorization", "Bearer " + waiterToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SERVED"));
+
+        mockMvc.perform(patch("/api/chef/orders/" + order2Id + "/status")
+                        .header("Authorization", "Bearer " + chefToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         // 7. Manager generates Combined Bill -> Table must STILL be OCCUPIED
         MvcResult billRes = mockMvc.perform(post("/api/manager/bills/generate")
@@ -220,12 +230,13 @@ class SmartRestaurantIntegrationTest {
     void managerMenuOffersFeedbackAndStaffControls() throws Exception {
         String managerToken = login("manager", "TestManager@123");
 
-        // Create category & dish
+        // Create bilingual category & dish
         String catRes = mockMvc.perform(post("/api/manager/categories")
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Special Thalis\",\"description\":\"Royal thalis\",\"sortOrder\":10,\"active\":true}"))
+                        .content("{\"name\":\"Special Thalis\",\"nameMr\":\"स्पेशल थाळी\",\"description\":\"Royal thalis\",\"descriptionMr\":\"शाही थाळी\",\"mainGroup\":\"VEG\",\"sortOrder\":10,\"active\":true}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nameMr").value("स्पेशल थाळी"))
                 .andReturn().getResponse().getContentAsString();
         long catId = objectMapper.readTree(catRes).get("id").asLong();
 
@@ -235,7 +246,9 @@ class SmartRestaurantIntegrationTest {
                         .content(objectMapper.writeValueAsString(java.util.Map.of(
                                 "categoryId", catId,
                                 "name", "Maitri Maharaja Thali",
+                                "nameMr", "मैत्री महाराजा थाळी",
                                 "description", "Complete festive thali",
+                                "descriptionMr", "संपूर्ण सणाची शाही थाळी",
                                 "price", 450.00,
                                 "dietaryType", "VEG",
                                 "available", true,
@@ -243,6 +256,7 @@ class SmartRestaurantIntegrationTest {
                                 "featured", true
                         ))))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nameMr").value("मैत्री महाराजा थाळी"))
                 .andReturn().getResponse().getContentAsString();
         long itemId = objectMapper.readTree(itemRes).get("id").asLong();
 
@@ -294,7 +308,7 @@ class SmartRestaurantIntegrationTest {
                 .andExpect(status().isOk());
 
         // Generate bill with FEST10 offer -> 10% of 450 = 45.00 discount
-        mockMvc.perform(post("/api/manager/bills/generate")
+        String bill2Body = mockMvc.perform(post("/api/manager/bills/generate")
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(java.util.Map.of(
@@ -302,7 +316,42 @@ class SmartRestaurantIntegrationTest {
                                 "offerCode", "FEST10"
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.discountAmount").value(45.00));
+                .andExpect(jsonPath("$.discountAmount").value(45.00))
+                .andExpect(jsonPath("$.upiPaymentUri").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode bill2 = objectMapper.readTree(bill2Body);
+        long bill2Id = bill2.get("id").asLong();
+
+        // Customer submits online payment transaction reference -> MUST NOT auto-verify!
+        String claimBody = mockMvc.perform(post("/api/public/bills/submit-payment")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "qrToken", qrToken2,
+                                "amount", bill2.get("grandTotal").decimalValue(),
+                                "referenceNumber", "UTR4099887766"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("PENDING"))
+                .andExpect(jsonPath("$.payments[0].gatewayStatus").value("GATEWAY_PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        long pendingPaymentId = objectMapper.readTree(claimBody).get("payments").get(0).get("id").asLong();
+
+        // Closing bill before Manager verifies payment must STILL fail
+        mockMvc.perform(post("/api/manager/bills/" + bill2Id + "/close")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isBadRequest());
+
+        // Manager verifies & confirms the payment -> paymentStatus becomes PAID -> closeBill succeeds
+        mockMvc.perform(post("/api/manager/bills/" + bill2Id + "/payments/" + pendingPaymentId + "/confirm")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("PAID"))
+                .andExpect(jsonPath("$.payments[0].gatewayStatus").value("MANUAL_RECORDED"));
+
+        mockMvc.perform(post("/api/manager/bills/" + bill2Id + "/close")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.billStatus").value("CLOSED"));
 
         // Create and verify staff member
         mockMvc.perform(post("/api/manager/staff")

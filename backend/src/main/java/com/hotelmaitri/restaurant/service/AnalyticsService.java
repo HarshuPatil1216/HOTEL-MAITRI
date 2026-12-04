@@ -153,6 +153,7 @@ public class AnalyticsService {
 
         BigDecimal totalPaidOnPeriodBills = bills.stream()
                 .flatMap(b -> b.getPayments().stream())
+                .filter(p -> p.getGatewayStatus() != GatewayStatus.GATEWAY_PENDING)
                 .map(Payment::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal pendingPay = totalRevenue.subtract(totalPaidOnPeriodBills).max(BigDecimal.ZERO);
@@ -160,7 +161,7 @@ public class AnalyticsService {
         long totalOrdersCount = orders.stream().filter(o -> o.getStatus() != OrderStatus.CANCELLED).count();
         long qrOrders = orders.stream().filter(o -> o.getStatus() != OrderStatus.CANCELLED && o.getSource() == OrderSource.QR).count();
         long waiterOrders = orders.stream().filter(o -> o.getStatus() != OrderStatus.CANCELLED && o.getSource() == OrderSource.WAITER).count();
-        long completedOrders = orders.stream().filter(o -> o.getStatus() == OrderStatus.SERVED).count();
+        long completedOrders = orders.stream().filter(o -> o.getStatus() == OrderStatus.COMPLETED || o.getStatus() == OrderStatus.SERVED).count();
         long pendingOrders = orders.stream().filter(o ->
                 o.getStatus() == OrderStatus.NEW || o.getStatus() == OrderStatus.ACCEPTED
                         || o.getStatus() == OrderStatus.PREPARING || o.getStatus() == OrderStatus.READY).count();
@@ -197,6 +198,7 @@ public class AnalyticsService {
 
     private BigDecimal sumByMethod(List<Payment> payments, PaymentMethod method) {
         return payments.stream()
+                .filter(p -> p.getGatewayStatus() != GatewayStatus.GATEWAY_PENDING)
                 .filter(p -> p.getPaymentMethod() == method)
                 .map(Payment::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);

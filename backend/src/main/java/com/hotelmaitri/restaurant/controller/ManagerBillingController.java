@@ -52,6 +52,22 @@ public class ManagerBillingController {
         return billingService.recordPayment(billId, req, auth.getName());
     }
 
+    @PostMapping("/{billId}/payments/{paymentId}/confirm")
+    public BillingDtos.BillResponse confirmCustomerPayment(
+            @PathVariable Long billId,
+            @PathVariable Long paymentId,
+            Authentication auth) {
+        return billingService.confirmCustomerPayment(billId, paymentId, auth.getName());
+    }
+
+    @DeleteMapping("/{billId}/payments/{paymentId}")
+    public BillingDtos.BillResponse rejectCustomerPayment(
+            @PathVariable Long billId,
+            @PathVariable Long paymentId,
+            Authentication auth) {
+        return billingService.rejectCustomerPayment(billId, paymentId, auth.getName());
+    }
+
     @PostMapping("/{billId}/close")
     public BillingDtos.BillResponse closeBill(@PathVariable Long billId, Authentication auth) {
         return billingService.closeBill(billId, auth.getName());

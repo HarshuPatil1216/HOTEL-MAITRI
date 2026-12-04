@@ -17,6 +17,8 @@ import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -162,6 +164,110 @@ public class BillingService {
     }
 
     @Transactional
+    public BillingDtos.BillResponse submitCustomerOnlinePayment(BillingDtos.CustomerSubmitPaymentRequest req) {
+        RestaurantTable table = tableRepository.findByQrTokenAndActiveTrue(req.qrToken().trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Invalid or inactive table QR code"));
+        TableSession session = sessionRepository
+                .findFirstByTable_IdAndStatusOrderByOpenedAtDesc(table.getId(), SessionStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessRuleException("No active dining session found for this table"));
+        Bill bill = billRepository.findBySession_Id(session.getId())
+                .orElseThrow(() -> new BusinessRuleException("Bill has not been generated yet. Please ask the Manager to generate your bill first."));
+        if (bill.getBillStatus() == BillStatus.CLOSED) {
+            throw new BusinessRuleException("This bill is already closed");
+        }
+        String ref = req.referenceNumber().trim();
+        if (ref.length() < 4) {
+            throw new BusinessRuleException("Please enter a valid UPI / transaction reference number (at least 4 characters)");
+        }
+
+        Payment payment = new Payment();
+        payment.setBill(bill);
+        payment.setAmount(req.amount().setScale(2, RoundingMode.HALF_UP));
+        payment.setPaymentMethod(PaymentMethod.UPI);
+        payment.setReferenceNumber(ref);
+        payment.setNotes(req.notes());
+        payment.setRecordedByUser(null);
+        payment.setGatewayProvider("CUSTOMER_UPI_QR_CLAIM");
+        // Security: Never auto-verify when customer enters a transaction reference; requires Manager confirmation
+        payment.setGatewayStatus(GatewayStatus.GATEWAY_PENDING);
+
+        paymentRepository.save(payment);
+        bill.getPayments().add(payment);
+        recomputePaymentStatus(bill);
+        Bill saved = billRepository.save(bill);
+
+        wsNotificationService.notifyTableOrBillUpdated("PAYMENT_SUBMITTED",
+                table.getId(), table.getTableNumber(), table.getQrToken());
+        auditLogService.log("QR_CUSTOMER", "CUSTOMER_PAYMENT_SUBMITTED", "BILL", String.valueOf(saved.getId()),
+                saved.getBillNumber() + " Claimed " + payment.getAmount() + " Ref=" + ref + " (Pending Manager Verification)");
+        return toDto(saved);
+    }
+
+    @Transactional
+    public BillingDtos.BillResponse confirmCustomerPayment(Long billId, Long paymentId, String actorUsername) {
+        Bill bill = billRepository.findById(billId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bill not found: " + billId));
+        if (bill.getBillStatus() == BillStatus.CLOSED) {
+            throw new BusinessRuleException("Bill is already closed");
+        }
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment record not found: " + paymentId));
+        if (!payment.getBill().getId().equals(bill.getId())) {
+            throw new BusinessRuleException("Payment does not belong to this bill");
+        }
+        if (payment.getGatewayStatus() != GatewayStatus.GATEWAY_PENDING) {
+            throw new BusinessRuleException("Payment is already confirmed");
+        }
+        User manager = userRepository.findByUsernameIgnoreCase(actorUsername)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + actorUsername));
+
+        payment.setGatewayStatus(GatewayStatus.MANUAL_RECORDED);
+        payment.setVerifiedByUser(manager);
+        payment.setVerifiedAt(Instant.now());
+        if (payment.getRecordedByUser() == null) {
+            payment.setRecordedByUser(manager);
+        }
+        paymentRepository.save(payment);
+
+        recomputePaymentStatus(bill);
+        Bill saved = billRepository.save(bill);
+
+        wsNotificationService.notifyTableOrBillUpdated("PAYMENT_VERIFIED",
+                bill.getTable().getId(), bill.getTable().getTableNumber(), bill.getTable().getQrToken());
+        auditLogService.log(actorUsername, "PAYMENT_VERIFIED", "BILL", String.valueOf(saved.getId()),
+                saved.getBillNumber() + " Verified " + payment.getAmount() + " Ref=" + payment.getReferenceNumber());
+        return toDto(saved);
+    }
+
+    @Transactional
+    public BillingDtos.BillResponse rejectCustomerPayment(Long billId, Long paymentId, String actorUsername) {
+        Bill bill = billRepository.findById(billId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bill not found: " + billId));
+        if (bill.getBillStatus() == BillStatus.CLOSED) {
+            throw new BusinessRuleException("Bill is already closed");
+        }
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment record not found: " + paymentId));
+        if (!payment.getBill().getId().equals(bill.getId())) {
+            throw new BusinessRuleException("Payment does not belong to this bill");
+        }
+        if (payment.getGatewayStatus() != GatewayStatus.GATEWAY_PENDING) {
+            throw new BusinessRuleException("Only unverified pending claims can be rejected");
+        }
+        String ref = payment.getReferenceNumber();
+        bill.getPayments().remove(payment);
+        paymentRepository.delete(payment);
+        recomputePaymentStatus(bill);
+        Bill saved = billRepository.save(bill);
+
+        wsNotificationService.notifyTableOrBillUpdated("PAYMENT_REJECTED",
+                bill.getTable().getId(), bill.getTable().getTableNumber(), bill.getTable().getQrToken());
+        auditLogService.log(actorUsername, "PAYMENT_REJECTED", "BILL", String.valueOf(saved.getId()),
+                saved.getBillNumber() + " Rejected pending claim Ref=" + ref);
+        return toDto(saved);
+    }
+
+    @Transactional
     public BillingDtos.BillResponse recordPayment(Long billId, BillingDtos.RecordPaymentRequest req, String actorUsername) {
         Bill bill = billRepository.findById(billId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bill not found: " + billId));
@@ -179,6 +285,8 @@ public class BillingService {
         payment.setReferenceNumber(req.referenceNumber());
         payment.setNotes(req.notes());
         payment.setRecordedByUser(staff);
+        payment.setVerifiedByUser(staff);
+        payment.setVerifiedAt(Instant.now());
         // Important: Manual UPI/Cash/Card recording is NEVER falsely marked as automated Gateway Verified
         payment.setGatewayProvider(req.paymentMethod() == PaymentMethod.UPI ? "MANUAL_UPI_RECORD" : null);
         payment.setGatewayStatus(GatewayStatus.MANUAL_RECORDED);
@@ -383,7 +491,11 @@ public class BillingService {
         List<Payment> payments = bill.getId() != null
                 ? paymentRepository.findByBill_IdOrderByPaidAtAsc(bill.getId())
                 : bill.getPayments();
-        BigDecimal paid = payments.stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Only confirmed/verified payments count towards PAID status; GATEWAY_PENDING customer claims do NOT mark PAID
+        BigDecimal paid = payments.stream()
+                .filter(p -> p.getGatewayStatus() != GatewayStatus.GATEWAY_PENDING)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (paid.compareTo(BigDecimal.ZERO) <= 0) {
             bill.setPaymentStatus(PaymentStatus.PENDING);
         } else if (paid.compareTo(bill.getGrandTotal()) >= 0) {
@@ -401,11 +513,21 @@ public class BillingService {
 
     public BillingDtos.BillResponse toDto(Bill b) {
         List<Payment> payments = paymentRepository.findByBill_IdOrderByPaidAtAsc(b.getId());
-        BigDecimal totalPaid = payments.stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalPaid = payments.stream()
+                .filter(p -> p.getGatewayStatus() != GatewayStatus.GATEWAY_PENDING)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal pendingVerificationAmount = payments.stream()
+                .filter(p -> p.getGatewayStatus() == GatewayStatus.GATEWAY_PENDING)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal balanceDue = b.getGrandTotal().subtract(totalPaid);
         if (balanceDue.compareTo(BigDecimal.ZERO) < 0) {
             balanceDue = BigDecimal.ZERO;
         }
+
+        RestaurantSettings settings = settingsService.getEntity();
+        String upiUri = buildUpiPaymentUri(settings, b.getBillNumber(), balanceDue);
 
         List<BillingDtos.BillItemResponse> itemDtos = b.getItems().stream()
                 .map(bi -> new BillingDtos.BillItemResponse(
@@ -427,7 +549,9 @@ public class BillingService {
                         p.getReferenceNumber(),
                         p.getGatewayProvider(),
                         p.getGatewayStatus(),
-                        p.getRecordedByUser().getUsername(),
+                        p.getRecordedByUser() != null ? p.getRecordedByUser().getUsername() : "CUSTOMER_QR",
+                        p.getVerifiedByUser() != null ? p.getVerifiedByUser().getUsername() : null,
+                        p.getVerifiedAt(),
                         p.getPaidAt(),
                         p.getNotes()
                 )).toList();
@@ -448,6 +572,8 @@ public class BillingService {
                 b.getGrandTotal(),
                 totalPaid,
                 balanceDue,
+                pendingVerificationAmount,
+                upiUri,
                 b.getPaymentStatus(),
                 b.getBillStatus(),
                 b.getGeneratedByUser().getFullName(),
@@ -457,5 +583,19 @@ public class BillingService {
                 itemDtos,
                 paymentDtos
         );
+    }
+
+    private String buildUpiPaymentUri(RestaurantSettings settings, String billNumber, BigDecimal balanceDue) {
+        if (settings.getUpiId() == null || settings.getUpiId().isBlank()) {
+            return null;
+        }
+        BigDecimal payable = balanceDue.compareTo(BigDecimal.ZERO) > 0 ? balanceDue : BigDecimal.ZERO;
+        String pa = URLEncoder.encode(settings.getUpiId().trim(), StandardCharsets.UTF_8);
+        String payeeName = settings.getUpiName() != null && !settings.getUpiName().isBlank()
+                ? settings.getUpiName().trim()
+                : settings.getRestaurantName();
+        String pn = URLEncoder.encode(payeeName, StandardCharsets.UTF_8);
+        String tn = URLEncoder.encode("Bill " + billNumber, StandardCharsets.UTF_8);
+        return "upi://pay?pa=" + pa + "&pn=" + pn + "&am=" + payable.toPlainString() + "&cu=INR&tn=" + tn;
     }
 }

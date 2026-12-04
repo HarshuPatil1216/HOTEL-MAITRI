@@ -55,10 +55,10 @@ export function WaiterDashboardPage() {
       '/topic/waiter',
       (event) => {
         void loadAll();
-        if (event.eventType === 'ORDER_READY' && event.order) {
+        if ((event.eventType === 'ORDER_READY' || event.eventType === 'ORDER_COMPLETED') && event.order) {
           playKitchenChime();
           showToast(
-            `Food Ready! Table #${event.order.tableNumber} (${event.order.orderNumber})`,
+            `Order ${event.eventType === 'ORDER_COMPLETED' ? 'Completed' : 'Ready'}! Table #${event.order.tableNumber} (${event.order.orderNumber})`,
             'success'
           );
         }

@@ -4,7 +4,7 @@ import { api, getApiErrorMessage } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
 import { useToast } from '../../context/ToastContext';
 import { VegBadge } from '../../components/VegBadge';
-import { Category, DietaryType, MenuItem } from '../../types';
+import { Category, DietaryType, MenuGroup, MenuItem } from '../../types';
 
 export function ManagerMenuTab({
   categories,
@@ -20,11 +20,14 @@ export function ManagerMenuTab({
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<number | 'ALL'>('ALL');
 
-  // New Category form
+  // New Category form (bilingual + mainGroup + parent subcategory support)
   const [newCatName, setNewCatName] = useState('');
+  const [newCatNameMr, setNewCatNameMr] = useState('');
   const [newCatDesc, setNewCatDesc] = useState('');
+  const [newCatGroup, setNewCatGroup] = useState<MenuGroup>('VEG');
+  const [newCatParentId, setNewCatParentId] = useState<string>('');
 
-  // Item Modal (create/edit)
+  // Item Modal (create/edit bilingual)
   const [editingItem, setEditingItem] = useState<Partial<MenuItem> | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -36,12 +39,18 @@ export function ManagerMenuTab({
     try {
       await api.post('/api/manager/categories', {
         name: newCatName,
+        nameMr: newCatNameMr || null,
         description: newCatDesc,
+        descriptionMr: null,
+        mainGroup: newCatGroup,
+        parentCategoryId: newCatParentId ? Number(newCatParentId) : null,
         sortOrder: categories.length + 1,
         active: true,
       });
       setNewCatName('');
+      setNewCatNameMr('');
       setNewCatDesc('');
+      setNewCatParentId('');
       showToast('Category added', 'success');
       await onRefresh();
     } catch (err) {
@@ -96,7 +105,9 @@ export function ManagerMenuTab({
       const payload = {
         categoryId: editingItem.categoryId || categories[0]?.id,
         name: editingItem.name,
+        nameMr: editingItem.nameMr || '',
         description: editingItem.description || '',
+        descriptionMr: editingItem.descriptionMr || '',
         price: Number(editingItem.price),
         imageUrl: editingItem.imageUrl || '',
         dietaryType: (editingItem.dietaryType || 'VEG') as DietaryType,
@@ -133,24 +144,63 @@ export function ManagerMenuTab({
 
   const filteredItems = items.filter((it) => {
     if (catFilter !== 'ALL' && it.categoryId !== catFilter) return false;
-    if (search && !it.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      if (!it.name.toLowerCase().includes(q) && !(it.nameMr || '').toLowerCase().includes(q)) {
+        return false;
+      }
+    }
     return true;
   });
+
+  const parentCandidates = categories.filter((c) => !c.parentCategoryId);
 
   return (
     <div className="space-y-6">
       {/* Categories Manager */}
       <section className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
-        <h2 className="font-serif text-lg font-bold">Food Categories</h2>
-        <form onSubmit={handleCreateCategory} className="grid sm:grid-cols-3 gap-3">
+        <div>
+          <h2 className="font-serif text-lg font-bold">Food &amp; Drinks Categories (Bilingual)</h2>
+          <p className="text-xs text-stone-500">
+            Supports main groups (VEG, NON-VEG, DRINKS) and Drinks subcategories (Cold Drinks, Juices, Water, Mocktails).
+          </p>
+        </div>
+
+        <form onSubmit={handleCreateCategory} className="grid sm:grid-cols-6 gap-3">
           <input
             type="text"
             required
             value={newCatName}
             onChange={(e) => setNewCatName(e.target.value)}
-            placeholder="New category name (e.g. Thalis)"
+            placeholder="Category (English)"
             className="px-3.5 py-2 rounded-xl border border-stone-200 text-sm"
           />
+          <input
+            type="text"
+            value={newCatNameMr}
+            onChange={(e) => setNewCatNameMr(e.target.value)}
+            placeholder="नाव (मराठी)"
+            className="px-3.5 py-2 rounded-xl border border-stone-200 text-sm"
+          />
+          <select
+            value={newCatGroup}
+            onChange={(e) => setNewCatGroup(e.target.value as MenuGroup)}
+            className="px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white"
+          >
+            <option value="VEG">Group: VEG</option>
+            <option value="NON_VEG">Group: NON-VEG</option>
+            <option value="DRINKS">Group: DRINKS</option>
+          </select>
+          <select
+            value={newCatParentId}
+            onChange={(e) => setNewCatParentId(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-stone-200 text-sm bg-white"
+          >
+            <option value="">No Parent (Top-Level)</option>
+            {parentCandidates.map((p) => (
+              <option key={p.id} value={p.id}>Subcategory of {p.name}</option>
+            ))}
+          </select>
           <input
             type="text"
             value={newCatDesc}
@@ -165,13 +215,21 @@ export function ManagerMenuTab({
             <Plus className="w-4 h-4" /> Add Category
           </button>
         </form>
+
         <div className="flex flex-wrap gap-2">
           {categories.map((c) => (
             <div
               key={c.id}
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-100 text-xs font-semibold"
             >
-              <span>{c.name}</span>
+              <span className="px-1.5 py-0.5 rounded bg-white text-[10px] font-bold text-stone-600">
+                {c.mainGroup}
+              </span>
+              <span>
+                {c.name}
+                {c.nameMr ? ` (${c.nameMr})` : ''}
+                {c.parentCategoryName ? ` → ${c.parentCategoryName}` : ''}
+              </span>
               <button
                 onClick={() => handleDeleteCategory(c.id)}
                 className="text-stone-400 hover:text-chili"
@@ -193,7 +251,7 @@ export function ManagerMenuTab({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search dishes..."
+              placeholder="Search English or Marathi..."
               className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-sm"
             />
           </div>
@@ -204,7 +262,9 @@ export function ManagerMenuTab({
           >
             <option value="ALL">All Categories</option>
             {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
+              <option key={c.id} value={c.id}>
+                {c.name} {c.nameMr ? `(${c.nameMr})` : ''}
+              </option>
             ))}
           </select>
         </div>
@@ -244,7 +304,10 @@ export function ManagerMenuTab({
                   <span className="text-[11px] text-stone-500">{item.categoryName}</span>
                 </div>
                 <h3 className="font-bold text-sm truncate mt-0.5">{item.name}</h3>
-                <p className="text-xs text-stone-500 line-clamp-2">{item.description}</p>
+                {item.nameMr && (
+                  <div className="text-xs font-medium text-saffron truncate">{item.nameMr}</div>
+                )}
+                <p className="text-xs text-stone-500 line-clamp-2 mt-0.5">{item.description}</p>
                 <div className="font-mono font-bold text-sm mt-1 tabular-nums">
                   {formatCurrency(item.price, currency)}
                 </div>
@@ -285,16 +348,16 @@ export function ManagerMenuTab({
         ))}
       </div>
 
-      {/* Add / Edit Item Modal */}
+      {/* Add / Edit Item Modal (Bilingual English + Marathi) */}
       {editingItem && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveItem}
-            className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-serif text-xl font-bold">
-                {editingItem.id ? 'Edit Food Item' : 'Add New Food Item'}
+                {editingItem.id ? 'Edit Dish (English & मराठी)' : 'Add New Dish (English & मराठी)'}
               </h3>
               <button type="button" onClick={() => setEditingItem(null)} className="p-1.5 rounded-lg bg-stone-100">
                 <X className="w-4 h-4" />
@@ -303,15 +366,29 @@ export function ManagerMenuTab({
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-stone-600 mb-1">Dish Name</label>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Dish Name (English)</label>
                 <input
                   type="text"
                   required
                   value={editingItem.name || ''}
                   onChange={(e) => setEditingItem({ ...editingItem, name: e.target.value })}
+                  placeholder="e.g. Paneer Masala"
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">पदार्थाचे नाव (मराठी)</label>
+                <input
+                  type="text"
+                  value={editingItem.nameMr || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, nameMr: e.target.value })}
+                  placeholder="उदा. पनीर मसाला"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-stone-600 mb-1">Category</label>
                 <select
@@ -324,9 +401,6 @@ export function ManagerMenuTab({
                   ))}
                 </select>
               </div>
-            </div>
-
-            <div className="grid sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-stone-600 mb-1">Price ({currency})</label>
                 <input
@@ -350,6 +424,58 @@ export function ManagerMenuTab({
                   <option value="NON_VEG">Non-Veg</option>
                 </select>
               </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Description (English)</label>
+                <textarea
+                  rows={2}
+                  value={editingItem.description || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, description: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">वर्णन (मराठी)</label>
+                <textarea
+                  rows={2}
+                  value={editingItem.descriptionMr || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, descriptionMr: e.target.value })}
+                  placeholder="पदार्थाचे मराठी वर्णन..."
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3 items-end">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-stone-600 mb-1">
+                  Image URL (or Upload to Cloud Storage)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={editingItem.imageUrl || ''}
+                    onChange={(e) => setEditingItem({ ...editingItem, imageUrl: e.target.value })}
+                    placeholder="https://..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                  />
+                  <label className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploading ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleImageUpload(f);
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-stone-600 mb-1">Prep Time (mins)</label>
                 <input
@@ -359,44 +485,6 @@ export function ManagerMenuTab({
                   onChange={(e) => setEditingItem({ ...editingItem, preparationTimeMins: Number(e.target.value) })}
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
                 />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-600 mb-1">Description</label>
-              <textarea
-                rows={2}
-                value={editingItem.description || ''}
-                onChange={(e) => setEditingItem({ ...editingItem, description: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-stone-600">
-                Image URL (or Upload to Cloud Storage)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  value={editingItem.imageUrl || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, imageUrl: e.target.value })}
-                  placeholder="https://..."
-                  className="flex-1 px-3 py-2 rounded-xl border border-stone-200 text-sm"
-                />
-                <label className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5">
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploading ? '...' : 'Upload'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleImageUpload(f);
-                    }}
-                  />
-                </label>
               </div>
             </div>
 

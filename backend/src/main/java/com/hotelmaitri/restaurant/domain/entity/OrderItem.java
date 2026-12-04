@@ -21,6 +21,9 @@ public class OrderItem {
     @Column(name = "item_name_snapshot", nullable = false, length = 150)
     private String itemNameSnapshot;
 
+    @Column(name = "item_name_mr_snapshot", length = 160)
+    private String itemNameMrSnapshot;
+
     @Column(name = "unit_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal unitPrice;
 
@@ -41,6 +44,8 @@ public class OrderItem {
     public void setMenuItem(MenuItem menuItem) { this.menuItem = menuItem; }
     public String getItemNameSnapshot() { return itemNameSnapshot; }
     public void setItemNameSnapshot(String itemNameSnapshot) { this.itemNameSnapshot = itemNameSnapshot; }
+    public String getItemNameMrSnapshot() { return itemNameMrSnapshot; }
+    public void setItemNameMrSnapshot(String itemNameMrSnapshot) { this.itemNameMrSnapshot = itemNameMrSnapshot; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public Integer getQuantity() { return quantity; }

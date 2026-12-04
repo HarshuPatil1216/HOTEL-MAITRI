@@ -164,7 +164,7 @@ export function ManagerOverviewTab({
                     <td className="py-2.5">
                       <span
                         className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                          o.status === 'READY'
+                          o.status === 'READY' || o.status === 'COMPLETED'
                             ? 'bg-emerald-100 text-emerald-800'
                             : o.status === 'PREPARING'
                               ? 'bg-orange-100 text-orange-800'

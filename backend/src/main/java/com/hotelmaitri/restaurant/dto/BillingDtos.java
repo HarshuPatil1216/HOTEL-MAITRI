@@ -5,6 +5,7 @@ import com.hotelmaitri.restaurant.domain.enums.GatewayStatus;
 import com.hotelmaitri.restaurant.domain.enums.PaymentMethod;
 import com.hotelmaitri.restaurant.domain.enums.PaymentStatus;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -27,6 +28,13 @@ public final class BillingDtos {
             String notes
     ) {}
 
+    public record CustomerSubmitPaymentRequest(
+            @NotBlank String qrToken,
+            @NotNull @DecimalMin("0.01") BigDecimal amount,
+            @NotBlank String referenceNumber,
+            String notes
+    ) {}
+
     public record BillItemResponse(
             Long id,
             Long orderId,
@@ -46,6 +54,8 @@ public final class BillingDtos {
             String gatewayProvider,
             GatewayStatus gatewayStatus,
             String recordedByUsername,
+            String verifiedByUsername,
+            Instant verifiedAt,
             Instant paidAt,
             String notes
     ) {}
@@ -66,6 +76,8 @@ public final class BillingDtos {
             BigDecimal grandTotal,
             BigDecimal totalPaid,
             BigDecimal balanceDue,
+            BigDecimal pendingVerificationAmount,
+            String upiPaymentUri,
             PaymentStatus paymentStatus,
             BillStatus billStatus,
             String generatedBy,

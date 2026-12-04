@@ -124,6 +124,7 @@ public class OrderService {
             OrderItem oi = new OrderItem();
             oi.setMenuItem(menuItem);
             oi.setItemNameSnapshot(menuItem.getName());
+            oi.setItemNameMrSnapshot(menuItem.getNameMr());
             oi.setUnitPrice(menuItem.getPrice());
             oi.setQuantity(input.quantity());
             oi.setLineTotal(lineTotal);
@@ -181,6 +182,12 @@ public class OrderService {
                 order.setPreparingAt(now);
             }
             case READY -> order.setReadyAt(now);
+            case COMPLETED -> {
+                if (order.getAcceptedAt() == null) order.setAcceptedAt(now);
+                if (order.getPreparingAt() == null) order.setPreparingAt(now);
+                if (order.getReadyAt() == null) order.setReadyAt(now);
+                order.setCompletedAt(now);
+            }
             case SERVED -> order.setServedAt(now);
             default -> {}
         }
@@ -194,17 +201,19 @@ public class OrderService {
     }
 
     private void validateTransition(OrderStatus current, OrderStatus next) {
-        if (current == OrderStatus.CANCELLED || current == OrderStatus.SERVED) {
+        if (current == OrderStatus.CANCELLED || current == OrderStatus.SERVED || current == OrderStatus.COMPLETED) {
             throw new BusinessRuleException("Cannot change status of a " + current + " order");
         }
         if (current == next) {
             return;
         }
         boolean valid = switch (current) {
-            case NEW -> next == OrderStatus.ACCEPTED || next == OrderStatus.PREPARING || next == OrderStatus.CANCELLED;
-            case ACCEPTED -> next == OrderStatus.PREPARING || next == OrderStatus.READY || next == OrderStatus.CANCELLED;
-            case PREPARING -> next == OrderStatus.READY || next == OrderStatus.CANCELLED;
-            case READY -> next == OrderStatus.SERVED;
+            case NEW -> next == OrderStatus.ACCEPTED || next == OrderStatus.PREPARING
+                    || next == OrderStatus.COMPLETED || next == OrderStatus.CANCELLED;
+            case ACCEPTED -> next == OrderStatus.PREPARING || next == OrderStatus.READY
+                    || next == OrderStatus.COMPLETED || next == OrderStatus.CANCELLED;
+            case PREPARING -> next == OrderStatus.READY || next == OrderStatus.COMPLETED || next == OrderStatus.CANCELLED;
+            case READY -> next == OrderStatus.COMPLETED || next == OrderStatus.SERVED;
             default -> false;
         };
         if (!valid) {
@@ -224,6 +233,7 @@ public class OrderService {
                         i.getId(),
                         i.getMenuItem().getId(),
                         i.getItemNameSnapshot(),
+                        i.getItemNameMrSnapshot(),
                         i.getUnitPrice(),
                         i.getQuantity(),
                         i.getLineTotal(),
@@ -248,6 +258,7 @@ public class OrderService {
                 o.getAcceptedAt(),
                 o.getPreparingAt(),
                 o.getReadyAt(),
+                o.getCompletedAt(),
                 o.getServedAt()
         );
     }

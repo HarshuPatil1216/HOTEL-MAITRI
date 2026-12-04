@@ -1,8 +1,9 @@
 export type RoleName = 'MANAGER' | 'CHEF' | 'WAITER';
 export type TableStatus = 'AVAILABLE' | 'OCCUPIED';
 export type OrderSource = 'QR' | 'WAITER';
-export type OrderStatus = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'SERVED' | 'CANCELLED';
+export type OrderStatus = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'COMPLETED' | 'SERVED' | 'CANCELLED';
 export type DietaryType = 'VEG' | 'NON_VEG';
+export type MenuGroup = 'VEG' | 'NON_VEG' | 'DRINKS';
 export type DiscountType = 'PERCENTAGE' | 'FLAT' | 'BOGO';
 export type PaymentMethod = 'CASH' | 'UPI' | 'CARD' | 'OTHER';
 export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID';
@@ -54,7 +55,12 @@ export interface RestaurantTable {
 export interface Category {
   id: number;
   name: string;
-  description: string;
+  nameMr: string | null;
+  description: string | null;
+  descriptionMr: string | null;
+  mainGroup: MenuGroup;
+  parentCategoryId: number | null;
+  parentCategoryName: string | null;
   sortOrder: number;
   active: boolean;
 }
@@ -63,8 +69,13 @@ export interface MenuItem {
   id: number;
   categoryId: number;
   categoryName: string;
+  categoryNameMr: string | null;
+  mainGroup: MenuGroup;
+  parentCategoryId: number | null;
   name: string;
-  description: string;
+  nameMr: string | null;
+  description: string | null;
+  descriptionMr: string | null;
   price: number;
   imageUrl: string;
   dietaryType: DietaryType;
@@ -92,6 +103,7 @@ export interface OrderItem {
   id: number;
   menuItemId: number;
   itemName: string;
+  itemNameMr: string | null;
   unitPrice: number;
   quantity: number;
   lineTotal: number;
@@ -116,6 +128,7 @@ export interface Order {
   acceptedAt: string | null;
   preparingAt: string | null;
   readyAt: string | null;
+  completedAt: string | null;
   servedAt: string | null;
 }
 
@@ -138,6 +151,8 @@ export interface Payment {
   gatewayProvider: string | null;
   gatewayStatus: GatewayStatus;
   recordedByUsername: string;
+  verifiedByUsername: string | null;
+  verifiedAt: string | null;
   paidAt: string;
   notes: string | null;
 }
@@ -158,6 +173,8 @@ export interface Bill {
   grandTotal: number;
   totalPaid: number;
   balanceDue: number;
+  pendingVerificationAmount: number;
+  upiPaymentUri: string | null;
   paymentStatus: PaymentStatus;
   billStatus: BillStatus;
   generatedBy: string;

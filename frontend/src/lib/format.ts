@@ -29,13 +29,20 @@ export function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
-export function speakAnnouncement(text: string) {
+export function speakAnnouncement(text: string, preferredLang = 'mr-IN') {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-IN';
-    utter.rate = 0.95;
+    const voices = window.speechSynthesis.getVoices();
+    const marathiVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith('mr')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('hi-in'));
+    if (marathiVoice) {
+      utter.voice = marathiVoice;
+    }
+    utter.lang = preferredLang;
+    utter.rate = 0.92;
     utter.pitch = 1.0;
     window.speechSynthesis.speak(utter);
   } catch {

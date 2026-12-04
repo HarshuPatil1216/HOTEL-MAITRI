@@ -19,8 +19,14 @@ public class MenuItem {
     @Column(nullable = false, length = 150)
     private String name;
 
+    @Column(name = "name_mr", length = 160)
+    private String nameMr;
+
     @Column(length = 600)
     private String description;
+
+    @Column(name = "description_mr", length = 600)
+    private String descriptionMr;
 
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
@@ -58,8 +64,12 @@ public class MenuItem {
     public void setCategory(MenuCategory category) { this.category = category; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
+    public String getNameMr() { return nameMr; }
+    public void setNameMr(String nameMr) { this.nameMr = nameMr; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getDescriptionMr() { return descriptionMr; }
+    public void setDescriptionMr(String descriptionMr) { this.descriptionMr = descriptionMr; }
     public BigDecimal getPrice() { return price; }
     public void setPrice(BigDecimal price) { this.price = price; }
     public String getImageUrl() { return imageUrl; }
