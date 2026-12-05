@@ -3,6 +3,7 @@ package com.hotelmaitri.restaurant.service;
 import com.hotelmaitri.restaurant.domain.entity.*;
 import com.hotelmaitri.restaurant.domain.enums.OrderSource;
 import com.hotelmaitri.restaurant.domain.enums.OrderStatus;
+import com.hotelmaitri.restaurant.domain.enums.PortionSize;
 import com.hotelmaitri.restaurant.dto.OrderDtos;
 import com.hotelmaitri.restaurant.exception.BusinessRuleException;
 import com.hotelmaitri.restaurant.exception.ResourceNotFoundException;
@@ -120,12 +121,51 @@ public class OrderService {
             if (!menuItem.isAvailable()) {
                 throw new BusinessRuleException("Sorry, '" + menuItem.getName() + "' is currently out of stock");
             }
-            BigDecimal lineTotal = menuItem.getPrice().multiply(BigDecimal.valueOf(input.quantity()));
+            PortionSize portion = input.portion() != null ? input.portion() : PortionSize.FULL;
+            BigDecimal unitPrice;
+            String nameEn = menuItem.getName();
+            String nameMr = menuItem.getNameMr();
+            if (portion == PortionSize.HALF) {
+                if (menuItem.getHalfPrice() == null) {
+                    throw new BusinessRuleException("Second option price is not available for '" + menuItem.getName() + "'");
+                }
+                unitPrice = menuItem.getHalfPrice();
+                String customHalf = menuItem.getHalfOptionLabel();
+                if (customHalf != null && !customHalf.isBlank()) {
+                    nameEn = nameEn + " (" + customHalf + ")";
+                    if (nameMr != null && !nameMr.isBlank()) {
+                        nameMr = nameMr + " (" + customHalf + ")";
+                    }
+                } else {
+                    nameEn = nameEn + " (Half)";
+                    if (nameMr != null && !nameMr.isBlank()) {
+                        nameMr = nameMr + " (हाफ)";
+                    }
+                }
+            } else {
+                unitPrice = menuItem.getPrice();
+                if (menuItem.getHalfPrice() != null) {
+                    String customFull = menuItem.getFullOptionLabel();
+                    if (customFull != null && !customFull.isBlank()) {
+                        nameEn = nameEn + " (" + customFull + ")";
+                        if (nameMr != null && !nameMr.isBlank()) {
+                            nameMr = nameMr + " (" + customFull + ")";
+                        }
+                    } else {
+                        nameEn = nameEn + " (Full)";
+                        if (nameMr != null && !nameMr.isBlank()) {
+                            nameMr = nameMr + " (फुल)";
+                        }
+                    }
+                }
+            }
+            BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(input.quantity()));
             OrderItem oi = new OrderItem();
             oi.setMenuItem(menuItem);
-            oi.setItemNameSnapshot(menuItem.getName());
-            oi.setItemNameMrSnapshot(menuItem.getNameMr());
-            oi.setUnitPrice(menuItem.getPrice());
+            oi.setItemNameSnapshot(nameEn);
+            oi.setItemNameMrSnapshot(nameMr);
+            oi.setPortionSize(portion);
+            oi.setUnitPrice(unitPrice);
             oi.setQuantity(input.quantity());
             oi.setLineTotal(lineTotal);
             oi.setNotes(input.notes());
@@ -234,6 +274,7 @@ public class OrderService {
                         i.getMenuItem().getId(),
                         i.getItemNameSnapshot(),
                         i.getItemNameMrSnapshot(),
+                        i.getPortionSize(),
                         i.getUnitPrice(),
                         i.getQuantity(),
                         i.getLineTotal(),

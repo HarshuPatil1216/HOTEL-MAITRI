@@ -2,6 +2,7 @@ package com.hotelmaitri.restaurant.dto;
 
 import com.hotelmaitri.restaurant.domain.enums.OrderSource;
 import com.hotelmaitri.restaurant.domain.enums.OrderStatus;
+import com.hotelmaitri.restaurant.domain.enums.PortionSize;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -18,7 +19,8 @@ public final class OrderDtos {
     public record OrderItemInput(
             @NotNull Long menuItemId,
             @NotNull @Min(1) @Max(50) Integer quantity,
-            String notes
+            String notes,
+            PortionSize portion
     ) {}
 
     public record PlaceQrOrderRequest(
@@ -45,6 +47,7 @@ public final class OrderDtos {
             Long menuItemId,
             String itemName,
             String itemNameMr,
+            PortionSize portion,
             BigDecimal unitPrice,
             Integer quantity,
             BigDecimal lineTotal,

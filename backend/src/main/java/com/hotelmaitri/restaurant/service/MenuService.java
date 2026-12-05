@@ -155,6 +155,9 @@ public class MenuService {
         item.setDescription(req.description());
         item.setDescriptionMr(req.descriptionMr() != null && !req.descriptionMr().isBlank() ? req.descriptionMr().trim() : null);
         item.setPrice(req.price());
+        item.setHalfPrice(req.halfPrice());
+        item.setHalfOptionLabel(req.halfOptionLabel() != null && !req.halfOptionLabel().isBlank() ? req.halfOptionLabel().trim() : null);
+        item.setFullOptionLabel(req.fullOptionLabel() != null && !req.fullOptionLabel().isBlank() ? req.fullOptionLabel().trim() : null);
         item.setImageUrl(req.imageUrl());
         item.setDietaryType(req.dietaryType());
         item.setAvailable(req.available());
@@ -191,6 +194,9 @@ public class MenuService {
                 i.getDescription(),
                 i.getDescriptionMr(),
                 i.getPrice(),
+                i.getHalfPrice(),
+                i.getHalfOptionLabel(),
+                i.getFullOptionLabel(),
                 i.getImageUrl(),
                 i.getDietaryType(),
                 i.isAvailable(),

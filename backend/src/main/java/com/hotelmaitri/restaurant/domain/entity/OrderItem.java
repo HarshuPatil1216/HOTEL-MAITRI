@@ -1,5 +1,6 @@
 package com.hotelmaitri.restaurant.domain.entity;
 
+import com.hotelmaitri.restaurant.domain.enums.PortionSize;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 
@@ -27,6 +28,10 @@ public class OrderItem {
     @Column(name = "unit_price", nullable = false, precision = 12, scale = 2)
     private BigDecimal unitPrice;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "portion_size", nullable = false, length = 20)
+    private PortionSize portionSize = PortionSize.FULL;
+
     @Column(nullable = false)
     private Integer quantity;
 
@@ -48,6 +53,8 @@ public class OrderItem {
     public void setItemNameMrSnapshot(String itemNameMrSnapshot) { this.itemNameMrSnapshot = itemNameMrSnapshot; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
+    public PortionSize getPortionSize() { return portionSize; }
+    public void setPortionSize(PortionSize portionSize) { this.portionSize = portionSize; }
     public Integer getQuantity() { return quantity; }
     public void setQuantity(Integer quantity) { this.quantity = quantity; }
     public BigDecimal getLineTotal() { return lineTotal; }

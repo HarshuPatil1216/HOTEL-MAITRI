@@ -2,6 +2,7 @@ package com.hotelmaitri.restaurant;
 
 import com.hotelmaitri.restaurant.domain.enums.OrderSource;
 import com.hotelmaitri.restaurant.domain.enums.OrderStatus;
+import com.hotelmaitri.restaurant.domain.enums.PortionSize;
 import com.hotelmaitri.restaurant.dto.OrderDtos;
 import com.hotelmaitri.restaurant.service.WebSocketNotificationService;
 import org.junit.jupiter.api.Test;
@@ -28,8 +29,8 @@ class WebSocketNotificationServiceTest {
                 1L, "SES-5-XYZ", OrderSource.QR, null, OrderStatus.NEW, null,
                 new BigDecimal("540.00"),
                 List.of(
-                        new OrderDtos.OrderItemResponse(1L, 1L, "Paneer Masala", "पनीर मसाला", new BigDecimal("250.00"), 2, new BigDecimal("500.00"), null),
-                        new OrderDtos.OrderItemResponse(2L, 2L, "Roti", "रोटी", new BigDecimal("40.00"), 1, new BigDecimal("40.00"), null)
+                        new OrderDtos.OrderItemResponse(1L, 1L, "Paneer Masala", "पनीर मसाला", PortionSize.FULL, new BigDecimal("250.00"), 2, new BigDecimal("500.00"), null),
+                        new OrderDtos.OrderItemResponse(2L, 2L, "Roti", "रोटी", PortionSize.FULL, new BigDecimal("40.00"), 1, new BigDecimal("40.00"), null)
                 ),
                 Instant.now(), null, null, null, null, null
         );

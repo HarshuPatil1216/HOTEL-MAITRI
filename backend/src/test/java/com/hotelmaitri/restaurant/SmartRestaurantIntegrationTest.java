@@ -74,13 +74,44 @@ class SmartRestaurantIntegrationTest {
         String qrToken1 = table1.get("qrToken").asText();
         assertThat(table1.get("status").asText()).isEqualTo("AVAILABLE");
 
-        // 3. Customer loads QR Menu & gets menu item IDs
+        // 3. Customer loads QR Menu & verifies official 130-item catalog + Half/Full items
         MvcResult menuRes = mockMvc.perform(get("/api/public/menu/" + qrToken1))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode menuPayload = objectMapper.readTree(menuRes.getResponse().getContentAsString());
-        long firstItemId = menuPayload.get("items").get(0).get("id").asLong();
-        long secondItemId = menuPayload.get("items").get(1).get("id").asLong();
+        java.util.List<JsonNode> availableItems = new java.util.ArrayList<>();
+        JsonNode muttonHandiItem = null;
+        JsonNode muttonHydHandiItem = null;
+        JsonNode thumsUpItem = null;
+        for (JsonNode it : menuPayload.get("items")) {
+            if (it.get("available").asBoolean()) {
+                availableItems.add(it);
+                String nm = it.get("name").asText();
+                if ("Mutton Handi Gravy".equals(nm)) {
+                    muttonHandiItem = it;
+                } else if ("Mutton Hyderabadi Handi".equals(nm)) {
+                    muttonHydHandiItem = it;
+                } else if ("Thums Up".equals(nm)) {
+                    thumsUpItem = it;
+                }
+            }
+        }
+        assertThat(availableItems.size()).isEqualTo(130);
+        assertThat(muttonHandiItem).isNotNull();
+        assertThat(muttonHandiItem.get("halfPrice").decimalValue()).isEqualByComparingTo("570.00");
+        assertThat(muttonHandiItem.get("price").decimalValue()).isEqualByComparingTo("1000.00");
+        assertThat(muttonHydHandiItem).isNotNull();
+        assertThat(muttonHydHandiItem.get("halfPrice").decimalValue()).isEqualByComparingTo("560.00");
+        assertThat(muttonHydHandiItem.get("price").decimalValue()).isEqualByComparingTo("1100.00");
+        assertThat(thumsUpItem).isNotNull();
+        assertThat(thumsUpItem.get("halfPrice").decimalValue()).isEqualByComparingTo("25.00");
+        assertThat(thumsUpItem.get("price").decimalValue()).isEqualByComparingTo("50.00");
+        assertThat(thumsUpItem.get("halfOptionLabel").asText()).isEqualTo("Option 1");
+        assertThat(thumsUpItem.get("fullOptionLabel").asText()).isEqualTo("Option 2");
+        assertThat(menuPayload.get("restaurant").get("upiId").asText()).isEqualTo("adityaburkul47-1@okhdfcbank");
+
+        long firstItemId = availableItems.get(0).get("id").asLong();
+        long secondItemId = muttonHandiItem.get("id").asLong();
 
         // 4. Customer places first QR order -> Table becomes OCCUPIED
         String order1Body = objectMapper.writeValueAsString(java.util.Map.of(
@@ -107,10 +138,10 @@ class SmartRestaurantIntegrationTest {
         assertThat(objectMapper.readTree(dupRes.getResponse().getContentAsString()).get("id").asLong())
                 .isEqualTo(order1Id);
 
-        // 5. Waiter places second order for same table -> joins SAME session
+        // 5. Waiter places second order for same table with HALF portion -> joins SAME session & uses halfPrice
         String waiterOrderBody = objectMapper.writeValueAsString(java.util.Map.of(
                 "tableId", table1Id,
-                "items", java.util.List.of(java.util.Map.of("menuItemId", secondItemId, "quantity", 1))
+                "items", java.util.List.of(java.util.Map.of("menuItemId", secondItemId, "quantity", 1, "portion", "HALF"))
         ));
         MvcResult order2Res = mockMvc.perform(post("/api/waiter/orders")
                         .header("Authorization", "Bearer " + waiterToken)
@@ -120,6 +151,8 @@ class SmartRestaurantIntegrationTest {
                 .andReturn();
         JsonNode order2 = objectMapper.readTree(order2Res.getResponse().getContentAsString());
         assertThat(order2.get("sessionId").asLong()).isEqualTo(session1Id);
+        assertThat(order2.get("subtotalAmount").decimalValue()).isEqualByComparingTo("570.00");
+        assertThat(order2.get("items").get(0).get("itemName").asText()).isEqualTo("Mutton Handi Gravy (Half)");
 
         long order2Id = order2.get("id").asLong();
 
@@ -152,7 +185,26 @@ class SmartRestaurantIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
-        // 7. Manager generates Combined Bill -> Table must STILL be OCCUPIED
+        // Verify menu edit does NOT alter price on already placed order/bill!
+        mockMvc.perform(put("/api/manager/menu-items/" + secondItemId)
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "categoryId", muttonHandiItem.get("categoryId").asLong(),
+                                "name", "Mutton Handi Gravy",
+                                "nameMr", "मटण हंडी ग्रेव्ही",
+                                "description", "Updated description",
+                                "price", 1200.00,
+                                "halfPrice", 650.00,
+                                "dietaryType", "NON_VEG",
+                                "available", true,
+                                "preparationTimeMins", 20,
+                                "featured", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.halfPrice").value(650.00));
+
+        // 7. Manager generates Combined Bill -> Table must STILL be OCCUPIED & Mutton Handi Half stays 570.00!
         MvcResult billRes = mockMvc.perform(post("/api/manager/bills/generate")
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -162,6 +214,7 @@ class SmartRestaurantIntegrationTest {
         JsonNode bill = objectMapper.readTree(billRes.getResponse().getContentAsString());
         long billId = bill.get("id").asLong();
         assertThat(bill.get("items").size()).isEqualTo(2);
+        assertThat(bill.get("items").get(1).get("unitPrice").decimalValue()).isEqualByComparingTo("570.00");
         assertThat(bill.get("paymentStatus").asText()).isEqualTo("PENDING");
 
         // Attempting to close unpaid bill must fail
@@ -353,6 +406,104 @@ class SmartRestaurantIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.billStatus").value("CLOSED"));
 
+        // Manager deactivates the custom dish -> Customer menu immediately reflects available=false
+        mockMvc.perform(patch("/api/manager/menu-items/" + itemId + "/availability")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"available\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(false));
+
+        String updatedCustomerMenu = mockMvc.perform(get("/api/public/menu/" + qrToken2))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        boolean deactivatedVisibleAsUnavailable = false;
+        for (JsonNode it : objectMapper.readTree(updatedCustomerMenu).get("items")) {
+            if (it.get("id").asLong() == itemId) {
+                deactivatedVisibleAsUnavailable = !it.get("available").asBoolean();
+                break;
+            }
+        }
+        assertThat(deactivatedVisibleAsUnavailable).isTrue();
+
+        // Verify Cold Drink Option 1/Option 2 ordering + Manager editing option labels without altering existing orders
+        JsonNode thumsUpMenu = findDishByName(updatedCustomerMenu, "Thums Up");
+        long thumsUpId = thumsUpMenu.get("id").asLong();
+        String qrToken3 = objectMapper.readTree(tablesBody).get(2).get("qrToken").asText();
+        String order3Res = mockMvc.perform(post("/api/public/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "qrToken", qrToken3,
+                                "items", java.util.List.of(java.util.Map.of("menuItemId", thumsUpId, "quantity", 2, "portion", "HALF"))
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].itemName").value("Thums Up (Option 1)"))
+                .andExpect(jsonPath("$.subtotalAmount").value(50.00))
+                .andReturn().getResponse().getContentAsString();
+        long session3Id = objectMapper.readTree(order3Res).get("sessionId").asLong();
+
+        // Manager edits option labels on Thums Up -> Customer menu shows new labels while placed order keeps Option 1
+        mockMvc.perform(put("/api/manager/menu-items/" + thumsUpId)
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.ofEntries(
+                                java.util.Map.entry("categoryId", thumsUpMenu.get("categoryId").asLong()),
+                                java.util.Map.entry("name", "Thums Up"),
+                                java.util.Map.entry("nameMr", "थम्सअप"),
+                                java.util.Map.entry("description", "Chilled Thums Up soft drink"),
+                                java.util.Map.entry("descriptionMr", "थंडगार थम्सअप"),
+                                java.util.Map.entry("price", 50.00),
+                                java.util.Map.entry("halfPrice", 25.00),
+                                java.util.Map.entry("halfOptionLabel", "250 ml"),
+                                java.util.Map.entry("fullOptionLabel", "750 ml"),
+                                java.util.Map.entry("dietaryType", "VEG"),
+                                java.util.Map.entry("available", true),
+                                java.util.Map.entry("preparationTimeMins", 15),
+                                java.util.Map.entry("featured", false)
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.halfOptionLabel").value("250 ml"))
+                .andExpect(jsonPath("$.fullOptionLabel").value("750 ml"));
+
+        String bill3Body = mockMvc.perform(post("/api/manager/bills/generate")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":" + session3Id + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].itemName").value("Thums Up (Option 1)"))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode bill3 = objectMapper.readTree(bill3Body);
+        long bill3Id = bill3.get("id").asLong();
+        java.math.BigDecimal cashPart = new java.math.BigDecimal("25.00");
+        java.math.BigDecimal cardPart = bill3.get("grandTotal").decimalValue().subtract(cashPart);
+
+        mockMvc.perform(post("/api/manager/bills/" + bill3Id + "/payments")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "amount", cashPart,
+                                "paymentMethod", "CASH",
+                                "notes", "Partial cash"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("PARTIAL"));
+
+        mockMvc.perform(post("/api/manager/bills/" + bill3Id + "/payments")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "amount", cardPart,
+                                "paymentMethod", "CARD",
+                                "referenceNumber", "CARD-TXN-7788"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("PAID"));
+
+        mockMvc.perform(post("/api/manager/bills/" + bill3Id + "/close")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.billStatus").value("CLOSED"));
+
         // Create and verify staff member
         mockMvc.perform(post("/api/manager/staff")
                         .header("Authorization", "Bearer " + managerToken)
@@ -368,5 +519,14 @@ class SmartRestaurantIntegrationTest {
                 .andExpect(status().isOk());
 
         pinLogin("rohan_w", "5678");
+    }
+
+    private JsonNode findDishByName(String menuJson, String name) throws Exception {
+        for (JsonNode it : objectMapper.readTree(menuJson).get("items")) {
+            if (name.equals(it.get("name").asText())) {
+                return it;
+            }
+        }
+        throw new IllegalStateException("Dish not found: " + name);
     }
 }

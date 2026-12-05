@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { QRCodeCanvas } from 'qrcode.react';
 import { Receipt, Printer, Download, CheckCircle2, CreditCard, Lock, History, ShieldCheck, XCircle, QrCode } from 'lucide-react';
 import { api, API_BASE_URL, getApiErrorMessage } from '../../lib/api';
 import { formatCurrency, formatDateTime } from '../../lib/format';
@@ -388,23 +387,36 @@ export function ManagerBillingTab({
                       </button>
                     </div>
 
-                    {/* Restaurant Payment QR Code + Pending Customer Claims */}
-                    {activeBill.upiPaymentUri && activeBill.balanceDue > 0 && (
-                      <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4 no-print">
-                        <div className="p-2.5 bg-white rounded-xl border border-amber-200 shrink-0">
-                          <QRCodeCanvas value={activeBill.upiPaymentUri} size={120} level="M" />
+                    {/* Supplied Static Restaurant UPI Payment QR Code */}
+                    {activeBill.billStatus === 'OPEN' && activeBill.balanceDue > 0 && (
+                      <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-5 no-print">
+                        <div className="p-2 bg-white rounded-xl border border-amber-200 shadow-sm shrink-0">
+                          <img
+                            src="/images/maitri-payment-qr.jpeg"
+                            alt="Hotel Maitri Static UPI Payment QR"
+                            className="w-40 h-40 object-contain rounded-lg"
+                          />
                         </div>
-                        <div className="text-xs space-y-1">
-                          <div className="font-bold text-sm text-cardamom flex items-center gap-1.5">
+                        <div className="text-xs space-y-1.5 text-center sm:text-left">
+                          <div className="font-bold text-sm text-cardamom flex items-center justify-center sm:justify-start gap-1.5">
                             <QrCode className="w-4 h-4 text-saffron" />
-                            Customer UPI Payment QR Ready
+                            Scan QR using any UPI app to pay.
                           </div>
-                          <p className="text-stone-600">
-                            UPI ID: <span className="font-mono font-semibold">{settings?.upiId}</span> • Payable:{' '}
-                            <span className="font-mono font-bold">{formatCurrency(activeBill.balanceDue, currency)}</span>
-                          </p>
-                          <p className="text-[11px] text-amber-900">
-                            Customers can also scan this QR from their table menu and submit their transaction reference for your confirmation.
+                          <div className="text-sm">
+                            Bill No: <span className="font-mono font-bold text-cardamom">{activeBill.billNumber}</span>
+                          </div>
+                          <div className="text-base font-bold text-chili font-mono tabular-nums">
+                            Outstanding Amount: {formatCurrency(activeBill.balanceDue, currency)}
+                          </div>
+                          <div className="text-stone-600">
+                            UPI ID:{' '}
+                            <span className="font-mono font-semibold text-cardamom">
+                              {settings?.upiId || 'adityaburkul47-1@okhdfcbank'}
+                            </span>{' '}
+                            ({settings?.upiName || 'Aditya Burkul'})
+                          </div>
+                          <p className="text-[11px] text-amber-900 bg-amber-100/70 rounded-lg px-2.5 py-1.5">
+                            Static UPI QR: payment is not auto-verified. Confirm the received amount below or verify any customer-submitted transaction reference before closing the bill.
                           </p>
                         </div>
                       </div>

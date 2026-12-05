@@ -4,6 +4,7 @@ export type OrderSource = 'QR' | 'WAITER';
 export type OrderStatus = 'NEW' | 'ACCEPTED' | 'PREPARING' | 'READY' | 'COMPLETED' | 'SERVED' | 'CANCELLED';
 export type DietaryType = 'VEG' | 'NON_VEG';
 export type MenuGroup = 'VEG' | 'NON_VEG' | 'DRINKS';
+export type PortionSize = 'FULL' | 'HALF';
 export type DiscountType = 'PERCENTAGE' | 'FLAT' | 'BOGO';
 export type PaymentMethod = 'CASH' | 'UPI' | 'CARD' | 'OTHER';
 export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID';
@@ -77,6 +78,9 @@ export interface MenuItem {
   description: string | null;
   descriptionMr: string | null;
   price: number;
+  halfPrice: number | null;
+  halfOptionLabel: string | null;
+  fullOptionLabel: string | null;
   imageUrl: string;
   dietaryType: DietaryType;
   available: boolean;
@@ -104,6 +108,7 @@ export interface OrderItem {
   menuItemId: number;
   itemName: string;
   itemNameMr: string | null;
+  portion: PortionSize;
   unitPrice: number;
   quantity: number;
   lineTotal: number;

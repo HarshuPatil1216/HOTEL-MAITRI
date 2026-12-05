@@ -9,7 +9,7 @@ import { formatCurrency, formatTimeAgo, playKitchenChime } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { VegBadge } from '../components/VegBadge';
-import { Category, MenuItem, Order, RestaurantTable } from '../types';
+import { Category, MenuItem, Order, PortionSize, RestaurantTable } from '../types';
 
 export function WaiterDashboardPage() {
   const [tables, setTables] = useState<RestaurantTable[]>([]);
@@ -22,7 +22,7 @@ export function WaiterDashboardPage() {
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<number | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState<Record<number, { item: MenuItem; qty: number }>>({});
+  const [cart, setCart] = useState<Record<string, { item: MenuItem; portion: PortionSize; qty: number }>>({});
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -81,18 +81,21 @@ export function WaiterDashboardPage() {
   }, [items, selectedCategory, search]);
 
   const cartEntries = Object.values(cart);
-  const cartTotal = cartEntries.reduce((s, e) => s + e.item.price * e.qty, 0);
+  const getEntryUnitPrice = (item: MenuItem, portion: PortionSize) =>
+    portion === 'HALF' && item.halfPrice != null ? item.halfPrice : item.price;
+  const cartTotal = cartEntries.reduce((s, e) => s + getEntryUnitPrice(e.item, e.portion) * e.qty, 0);
 
-  const adjustCart = (item: MenuItem, delta: number) => {
+  const adjustCart = (item: MenuItem, delta: number, portion: PortionSize = 'FULL') => {
+    const key = `${item.id}_${portion}`;
     setCart((prev) => {
-      const cur = prev[item.id]?.qty || 0;
+      const cur = prev[key]?.qty || 0;
       const next = cur + delta;
       if (next <= 0) {
         const copy = { ...prev };
-        delete copy[item.id];
+        delete copy[key];
         return copy;
       }
-      return { ...prev, [item.id]: { item, qty: next } };
+      return { ...prev, [key]: { item, portion, qty: next } };
     });
   };
 
@@ -105,7 +108,7 @@ export function WaiterDashboardPage() {
         tableId: selectedTableId,
         idempotencyKey,
         specialInstructions: specialInstructions.trim() || null,
-        items: cartEntries.map((c) => ({ menuItemId: c.item.id, quantity: c.qty })),
+        items: cartEntries.map((c) => ({ menuItemId: c.item.id, quantity: c.qty, portion: c.portion })),
       });
       setCart({});
       setSpecialInstructions('');
@@ -297,7 +300,8 @@ export function WaiterDashboardPage() {
 
                 <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                   {filteredItems.map((item) => {
-                    const qty = cart[item.id]?.qty || 0;
+                    const fullQty = cart[`${item.id}_FULL`]?.qty || 0;
+                    const halfQty = cart[`${item.id}_HALF`]?.qty || 0;
                     return (
                       <div
                         key={item.id}
@@ -311,23 +315,56 @@ export function WaiterDashboardPage() {
                             </span>
                           </div>
                           <span className="text-xs font-mono font-bold text-stone-700 tabular-nums">
-                            {formatCurrency(item.price)}
+                            {item.halfPrice != null
+                              ? `${item.halfOptionLabel || 'H'}: ${formatCurrency(item.halfPrice)} • ${item.fullOptionLabel || 'F'}: ${formatCurrency(item.price)}`
+                              : formatCurrency(item.price)}
                           </span>
                         </div>
-                        {qty === 0 ? (
+                        {item.halfPrice != null ? (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {halfQty === 0 ? (
+                              <button
+                                onClick={() => adjustCart(item, 1, 'HALF')}
+                                className="py-1.5 rounded-lg bg-orange-50 hover:bg-saffron text-saffron hover:text-white font-bold text-xs transition"
+                              >
+                                + {item.halfOptionLabel || 'Half'}
+                              </button>
+                            ) : (
+                              <div className="flex items-center justify-between bg-saffron text-white rounded-lg px-2 py-1">
+                                <button onClick={() => adjustCart(item, -1, 'HALF')}><Minus className="w-3 h-3" /></button>
+                                <span className="font-bold text-xs tabular-nums">{halfQty}</span>
+                                <button onClick={() => adjustCart(item, 1, 'HALF')}><Plus className="w-3 h-3" /></button>
+                              </div>
+                            )}
+                            {fullQty === 0 ? (
+                              <button
+                                onClick={() => adjustCart(item, 1, 'FULL')}
+                                className="py-1.5 rounded-lg bg-orange-50 hover:bg-saffron text-saffron hover:text-white font-bold text-xs transition"
+                              >
+                                + {item.fullOptionLabel || 'Full'}
+                              </button>
+                            ) : (
+                              <div className="flex items-center justify-between bg-saffron text-white rounded-lg px-2 py-1">
+                                <button onClick={() => adjustCart(item, -1, 'FULL')}><Minus className="w-3 h-3" /></button>
+                                <span className="font-bold text-xs tabular-nums">{fullQty}</span>
+                                <button onClick={() => adjustCart(item, 1, 'FULL')}><Plus className="w-3 h-3" /></button>
+                              </div>
+                            )}
+                          </div>
+                        ) : fullQty === 0 ? (
                           <button
-                            onClick={() => adjustCart(item, 1)}
+                            onClick={() => adjustCart(item, 1, 'FULL')}
                             className="w-full py-2 rounded-lg bg-orange-50 hover:bg-saffron text-saffron hover:text-white font-bold text-xs transition"
                           >
                             + Add
                           </button>
                         ) : (
                           <div className="flex items-center justify-between bg-saffron text-white rounded-lg px-2.5 py-1.5">
-                            <button onClick={() => adjustCart(item, -1)}>
+                            <button onClick={() => adjustCart(item, -1, 'FULL')}>
                               <Minus className="w-4 h-4" />
                             </button>
-                            <span className="font-bold text-sm tabular-nums">{qty}</span>
-                            <button onClick={() => adjustCart(item, 1)}>
+                            <span className="font-bold text-sm tabular-nums">{fullQty}</span>
+                            <button onClick={() => adjustCart(item, 1, 'FULL')}>
                               <Plus className="w-4 h-4" />
                             </button>
                           </div>
@@ -360,25 +397,32 @@ export function WaiterDashboardPage() {
                   </p>
                 ) : (
                   <div className="divide-y divide-stone-100 max-h-72 overflow-y-auto">
-                    {cartEntries.map(({ item, qty }) => (
-                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">{item.name}</div>
-                          <div className="text-xs text-stone-500 font-mono tabular-nums">
-                            {formatCurrency(item.price * qty)}
+                    {cartEntries.map(({ item, portion, qty }) => {
+                      const uPrice = getEntryUnitPrice(item, portion);
+                      const pTag =
+                        item.halfPrice != null
+                          ? ` (${portion === 'HALF' ? item.halfOptionLabel || 'Half' : item.fullOptionLabel || 'Full'})`
+                          : '';
+                      return (
+                        <div key={`${item.id}_${portion}`} className="py-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold truncate">{item.name}{pTag}</div>
+                            <div className="text-xs text-stone-500 font-mono tabular-nums">
+                              {formatCurrency(uPrice * qty)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 bg-stone-100 rounded-lg px-2 py-1">
+                            <button onClick={() => adjustCart(item, -1, portion)}>
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="text-xs font-bold w-5 text-center tabular-nums">{qty}</span>
+                            <button onClick={() => adjustCart(item, 1, portion)}>
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 bg-stone-100 rounded-lg px-2 py-1">
-                          <button onClick={() => adjustCart(item, -1)}>
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="text-xs font-bold w-5 text-center tabular-nums">{qty}</span>
-                          <button onClick={() => adjustCart(item, 1)}>
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 

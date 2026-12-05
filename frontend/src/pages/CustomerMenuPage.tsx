@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { QRCodeCanvas } from 'qrcode.react';
 import {
   Search, ShoppingBag, Plus, Minus, Clock, CheckCircle2, Sparkles,
   UtensilsCrossed, Star, X, Receipt, AlertCircle, Wifi, Tag, Languages, QrCode, ShieldCheck
@@ -10,7 +9,7 @@ import { subscribeTopic } from '../lib/websocket';
 import { formatCurrency, formatTimeAgo } from '../lib/format';
 import { useToast } from '../context/ToastContext';
 import { VegBadge } from '../components/VegBadge';
-import { MenuGroup, MenuItem, Order, PublicMenuPayload } from '../types';
+import { MenuGroup, MenuItem, Order, PortionSize, PublicMenuPayload } from '../types';
 
 type Lang = 'en' | 'mr';
 
@@ -30,7 +29,7 @@ export function CustomerMenuPage() {
   const [search, setSearch] = useState('');
   const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
 
-  const [cart, setCart] = useState<Record<number, { item: MenuItem; qty: number; notes: string }>>({});
+  const [cart, setCart] = useState<Record<string, { item: MenuItem; portion: PortionSize; qty: number; notes: string }>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -126,7 +125,7 @@ export function CustomerMenuPage() {
   const visibleSubCategories = useMemo(() => {
     if (!payload) return [];
     const nonRoot = payload.categories.filter(
-      (c) => !['VEG', 'NON-VEG', 'NON_VEG', 'DRINKS'].includes(c.name.toUpperCase())
+      (c) => !['VEG', 'NON-VEG', 'DRINKS'].includes(c.name.toUpperCase())
     );
     if (mainGroup === 'DRINKS') {
       return nonRoot.filter((c) => c.mainGroup === 'DRINKS');
@@ -159,26 +158,31 @@ export function CustomerMenuPage() {
 
   const cartEntries = Object.values(cart);
   const cartCount = cartEntries.reduce((acc, e) => acc + e.qty, 0);
-  const cartTotal = cartEntries.reduce((acc, e) => acc + e.item.price * e.qty, 0);
+  const getEntryUnitPrice = (item: MenuItem, portion: PortionSize) =>
+    portion === 'HALF' && item.halfPrice != null ? item.halfPrice : item.price;
+  const cartTotal = cartEntries.reduce((acc, e) => acc + getEntryUnitPrice(e.item, e.portion) * e.qty, 0);
   const currency = payload?.restaurant.currencySymbol || '₹';
 
   const getItemTitle = (item: MenuItem) => (lang === 'mr' && item.nameMr ? item.nameMr : item.name);
   const getItemDesc = (item: MenuItem) => (lang === 'mr' && item.descriptionMr ? item.descriptionMr : item.description || '');
   const getCatLabel = (cat: { name: string; nameMr: string | null }) => (lang === 'mr' && cat.nameMr ? cat.nameMr : cat.name);
+  const getHalfLabel = (item: MenuItem) => item.halfOptionLabel || (lang === 'mr' ? 'हाफ' : 'Half');
+  const getFullLabel = (item: MenuItem) => item.fullOptionLabel || (lang === 'mr' ? 'फुल' : 'Full');
 
-  const updateCart = (item: MenuItem, delta: number) => {
+  const updateCart = (item: MenuItem, delta: number, portion: PortionSize = 'FULL') => {
     if (!item.available && delta > 0) return;
+    const key = `${item.id}_${portion}`;
     setCart((prev) => {
-      const existing = prev[item.id];
+      const existing = prev[key];
       const nextQty = (existing?.qty || 0) + delta;
       if (nextQty <= 0) {
         const copy = { ...prev };
-        delete copy[item.id];
+        delete copy[key];
         return copy;
       }
       return {
         ...prev,
-        [item.id]: { item, qty: nextQty, notes: existing?.notes || '' },
+        [key]: { item, portion, qty: nextQty, notes: existing?.notes || '' },
       };
     });
   };
@@ -196,6 +200,7 @@ export function CustomerMenuPage() {
         items: cartEntries.map((c) => ({
           menuItemId: c.item.id,
           quantity: c.qty,
+          portion: c.portion,
           notes: c.notes || null,
         })),
       });
@@ -467,7 +472,8 @@ export function CustomerMenuPage() {
             ) : (
               <div className="grid sm:grid-cols-2 gap-3.5">
                 {filteredItems.map((item) => {
-                  const qtyInCart = cart[item.id]?.qty || 0;
+                  const fullQty = cart[`${item.id}_FULL`]?.qty || 0;
+                  const halfQty = cart[`${item.id}_HALF`]?.qty || 0;
                   return (
                     <div
                       key={item.id}
@@ -519,47 +525,100 @@ export function CustomerMenuPage() {
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between pt-2">
-                          <div>
-                            <span className="font-mono font-semibold text-sm tabular-nums">
-                              {formatCurrency(item.price, currency)}
-                            </span>
-                            <span className="text-[10px] text-stone-400 block">
-                              ~{item.preparationTimeMins} {lang === 'mr' ? 'मिनिटे' : 'mins'}
-                            </span>
-                          </div>
-
+                        <div className="pt-2 space-y-1.5">
                           {!item.available ? (
-                            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-stone-100 text-stone-500">
-                              {lang === 'mr' ? 'संपले' : 'Out of Stock'}
-                            </span>
-                          ) : qtyInCart === 0 ? (
-                            <button
-                              type="button"
-                              onClick={() => updateCart(item, 1)}
-                              className="px-3.5 py-1.5 rounded-xl bg-orange-50 text-saffron border border-orange-200 hover:bg-saffron hover:text-white text-xs font-bold transition"
-                            >
-                              {lang === 'mr' ? '+ जोडा' : '+ Add'}
-                            </button>
-                          ) : (
-                            <div className="inline-flex items-center gap-2 bg-saffron text-white rounded-xl px-2 py-1">
-                              <button
-                                type="button"
-                                onClick={() => updateCart(item, -1)}
-                                className="p-0.5 hover:bg-white/20 rounded"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="text-xs font-bold tabular-nums min-w-[16px] text-center">
-                                {qtyInCart}
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono font-semibold text-sm tabular-nums">
+                                {formatCurrency(item.price, currency)}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => updateCart(item, 1)}
-                                className="p-0.5 hover:bg-white/20 rounded"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
+                              <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-stone-100 text-stone-500">
+                                {lang === 'mr' ? 'संपले' : 'Out of Stock'}
+                              </span>
+                            </div>
+                          ) : item.halfPrice != null ? (
+                            <div className="space-y-1.5">
+                              {/* First Option / Half */}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-mono font-semibold tabular-nums">
+                                  {getHalfLabel(item)}: {formatCurrency(item.halfPrice, currency)}
+                                </span>
+                                {halfQty === 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCart(item, 1, 'HALF')}
+                                    className="px-2.5 py-1 rounded-lg bg-orange-50 text-saffron border border-orange-200 hover:bg-saffron hover:text-white text-[11px] font-bold transition"
+                                  >
+                                    + {getHalfLabel(item)}
+                                  </button>
+                                ) : (
+                                  <div className="inline-flex items-center gap-1.5 bg-saffron text-white rounded-lg px-2 py-0.5">
+                                    <button type="button" onClick={() => updateCart(item, -1, 'HALF')}><Minus className="w-3 h-3" /></button>
+                                    <span className="text-xs font-bold tabular-nums">{halfQty}</span>
+                                    <button type="button" onClick={() => updateCart(item, 1, 'HALF')}><Plus className="w-3 h-3" /></button>
+                                  </div>
+                                )}
+                              </div>
+                              {/* Second Option / Full */}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-mono font-semibold tabular-nums">
+                                  {getFullLabel(item)}: {formatCurrency(item.price, currency)}
+                                </span>
+                                {fullQty === 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCart(item, 1, 'FULL')}
+                                    className="px-2.5 py-1 rounded-lg bg-orange-50 text-saffron border border-orange-200 hover:bg-saffron hover:text-white text-[11px] font-bold transition"
+                                  >
+                                    + {getFullLabel(item)}
+                                  </button>
+                                ) : (
+                                  <div className="inline-flex items-center gap-1.5 bg-saffron text-white rounded-lg px-2 py-0.5">
+                                    <button type="button" onClick={() => updateCart(item, -1, 'FULL')}><Minus className="w-3 h-3" /></button>
+                                    <span className="text-xs font-bold tabular-nums">{fullQty}</span>
+                                    <button type="button" onClick={() => updateCart(item, 1, 'FULL')}><Plus className="w-3 h-3" /></button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="font-mono font-semibold text-sm tabular-nums">
+                                  {formatCurrency(item.price, currency)}
+                                </span>
+                                <span className="text-[10px] text-stone-400 block">
+                                  ~{item.preparationTimeMins} {lang === 'mr' ? 'मिनिटे' : 'mins'}
+                                </span>
+                              </div>
+                              {fullQty === 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => updateCart(item, 1, 'FULL')}
+                                  className="px-3.5 py-1.5 rounded-xl bg-orange-50 text-saffron border border-orange-200 hover:bg-saffron hover:text-white text-xs font-bold transition"
+                                >
+                                  {lang === 'mr' ? '+ जोडा' : '+ Add'}
+                                </button>
+                              ) : (
+                                <div className="inline-flex items-center gap-2 bg-saffron text-white rounded-xl px-2 py-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCart(item, -1, 'FULL')}
+                                    className="p-0.5 hover:bg-white/20 rounded"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="text-xs font-bold tabular-nums min-w-[16px] text-center">
+                                    {fullQty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCart(item, 1, 'FULL')}
+                                    className="p-0.5 hover:bg-white/20 rounded"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -613,37 +672,42 @@ export function CustomerMenuPage() {
 
                 {payload.activeBill.balanceDue > 0 ? (
                   <>
-                    {payload.activeBill.upiPaymentUri ? (
-                      <div className="flex flex-col sm:flex-row items-center gap-5 bg-stone-50 rounded-2xl p-4 border border-stone-200">
-                        <div className="p-3 bg-white rounded-xl border border-stone-200 shrink-0">
-                          <QRCodeCanvas value={payload.activeBill.upiPaymentUri} size={160} level="M" />
-                        </div>
-                        <div className="text-xs text-stone-600 space-y-1.5 text-center sm:text-left">
-                          <div className="font-bold text-sm text-cardamom">
-                            {lang === 'mr'
-                              ? 'कोणत्याही UPI अ‍ॅपने QR कोड स्कॅन करा'
-                              : 'Scan QR with GPay, PhonePe, Paytm or BHIM'}
-                          </div>
-                          <div>
-                            UPI ID: <span className="font-mono font-semibold text-cardamom">{payload.restaurant.upiId}</span>
-                          </div>
-                          <div>
-                            Amount: <span className="font-mono font-bold text-cardamom">{formatCurrency(payload.activeBill.balanceDue, currency)}</span>
-                          </div>
-                          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                            {lang === 'mr'
-                              ? 'पेमेंट केल्यानंतर खालील ट्रान्झॅक्शन संदर्भ (UTR) नंबर भरा. मॅनेजर पडताळणीनंतर पेमेंट पूर्ण होईल.'
-                              : 'After paying, enter your UPI Transaction Reference (UTR) below. Payment is finalized only after Manager verification.'}
-                          </p>
-                        </div>
+                    <div className="flex flex-col sm:flex-row items-center gap-5 bg-stone-50 rounded-2xl p-4 border border-stone-200">
+                      <div className="p-2 bg-white rounded-xl border border-stone-200 shrink-0 shadow-sm">
+                        <img
+                          src="/images/maitri-payment-qr.jpeg"
+                          alt="Hotel Maitri Static UPI Payment QR"
+                          className="w-40 h-40 object-contain rounded-lg"
+                        />
                       </div>
-                    ) : (
-                      <p className="text-xs text-stone-500 bg-stone-50 rounded-xl p-3">
-                        {lang === 'mr'
-                          ? 'ऑनलाइन UPI QR सेट केलेला नाही. कृपया काउंटरवर पेमेंट करा.'
-                          : 'Restaurant UPI ID is not configured yet. Please settle payment with the Manager.'}
-                      </p>
-                    )}
+                      <div className="text-xs text-stone-600 space-y-1.5 text-center sm:text-left">
+                        <div className="font-bold text-sm text-cardamom">
+                          {lang === 'mr'
+                            ? 'कोणत्याही UPI अ‍ॅपने QR कोड स्कॅन करून पेमेंट करा.'
+                            : 'Scan QR using any UPI app to pay.'}
+                        </div>
+                        <div>
+                          Bill No: <span className="font-mono font-bold text-cardamom">{payload.activeBill.billNumber}</span>
+                        </div>
+                        <div>
+                          UPI ID:{' '}
+                          <span className="font-mono font-semibold text-cardamom">
+                            {payload.restaurant.upiId || 'adityaburkul47-1@okhdfcbank'}
+                          </span>
+                        </div>
+                        <div>
+                          {lang === 'mr' ? 'येणे बाकी रक्कम:' : 'Outstanding Amount:'}{' '}
+                          <span className="font-mono font-bold text-chili text-sm">
+                            {formatCurrency(payload.activeBill.balanceDue, currency)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                          {lang === 'mr'
+                            ? 'हा स्टॅटिक QR आहे. पेमेंट केल्यानंतर खालील ट्रान्झॅक्शन संदर्भ (UTR) नंबर भरा; मॅनेजर पडताळणीनंतर पेमेंट पूर्ण होईल.'
+                            : 'Static UPI QR: enter your UPI Transaction Reference (UTR) below after paying. Bill is marked PAID only after Manager verification.'}
+                        </p>
+                      </div>
+                    </div>
 
                     <form onSubmit={handleSubmitOnlinePayment} className="grid sm:grid-cols-3 gap-3 items-end">
                       <div>
@@ -954,20 +1018,44 @@ export function CustomerMenuPage() {
                 </button>
               </div>
               <p className="text-sm text-stone-600">{getItemDesc(detailItem)}</p>
-              <div className="flex items-center justify-between pt-2">
-                <span className="font-mono text-lg font-bold tabular-nums">
-                  {formatCurrency(detailItem.price, currency)}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <div className="font-mono text-base font-bold tabular-nums">
+                  {detailItem.halfPrice ? (
+                    <span>
+                      {getHalfLabel(detailItem)} {formatCurrency(detailItem.halfPrice, currency)} •{' '}
+                      {getFullLabel(detailItem)} {formatCurrency(detailItem.price, currency)}
+                    </span>
+                  ) : (
+                    formatCurrency(detailItem.price, currency)
+                  )}
+                </div>
                 {detailItem.available ? (
-                  <button
-                    onClick={() => {
-                      updateCart(detailItem, 1);
-                      setDetailItem(null);
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-saffron text-white text-sm font-semibold"
-                  >
-                    {lang === 'mr' ? 'कार्टमध्ये जोडा' : 'Add to Cart'}
-                  </button>
+                  <div className="flex gap-2">
+                    {detailItem.halfPrice != null && (
+                      <button
+                        onClick={() => {
+                          updateCart(detailItem, 1, 'HALF');
+                          setDetailItem(null);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-orange-50 border border-orange-200 text-saffron text-xs font-bold"
+                      >
+                        + {getHalfLabel(detailItem)}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        updateCart(detailItem, 1, 'FULL');
+                        setDetailItem(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-saffron text-white text-xs font-semibold"
+                    >
+                      {detailItem.halfPrice != null
+                        ? `+ ${getFullLabel(detailItem)}`
+                        : lang === 'mr'
+                          ? 'कार्टमध्ये जोडा'
+                          : 'Add to Cart'}
+                    </button>
+                  </div>
                 ) : (
                   <span className="text-xs font-semibold text-stone-500">
                     {lang === 'mr' ? 'सध्या उपलब्ध नाही' : 'Currently Out of Stock'}
@@ -995,29 +1083,38 @@ export function CustomerMenuPage() {
             </div>
 
             <div className="divide-y divide-stone-100">
-              {cartEntries.map(({ item, qty }) => (
-                <div key={item.id} className="py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <VegBadge type={item.dietaryType} />
-                      <span className="font-semibold text-sm truncate">{getItemTitle(item)}</span>
+              {cartEntries.map(({ item, portion, qty }) => {
+                const uPrice = getEntryUnitPrice(item, portion);
+                const portionLabel =
+                  item.halfPrice != null
+                    ? ` (${portion === 'HALF' ? getHalfLabel(item) : getFullLabel(item)})`
+                    : '';
+                return (
+                  <div key={`${item.id}_${portion}`} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <VegBadge type={item.dietaryType} />
+                        <span className="font-semibold text-sm truncate">
+                          {getItemTitle(item)}{portionLabel}
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-500 font-mono tabular-nums mt-0.5">
+                        {formatCurrency(uPrice, currency)} × {qty} ={' '}
+                        {formatCurrency(uPrice * qty, currency)}
+                      </div>
                     </div>
-                    <div className="text-xs text-stone-500 font-mono tabular-nums mt-0.5">
-                      {formatCurrency(item.price, currency)} × {qty} ={' '}
-                      {formatCurrency(item.price * qty, currency)}
+                    <div className="inline-flex items-center gap-2 bg-stone-100 rounded-xl px-2 py-1">
+                      <button onClick={() => updateCart(item, -1, portion)} className="p-1">
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-xs font-bold tabular-nums">{qty}</span>
+                      <button onClick={() => updateCart(item, 1, portion)} className="p-1">
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="inline-flex items-center gap-2 bg-stone-100 rounded-xl px-2 py-1">
-                    <button onClick={() => updateCart(item, -1)} className="p-1">
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-xs font-bold tabular-nums">{qty}</span>
-                    <button onClick={() => updateCart(item, 1)} className="p-1">
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div>

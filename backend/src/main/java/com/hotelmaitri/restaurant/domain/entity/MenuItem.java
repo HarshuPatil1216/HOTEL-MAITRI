@@ -31,6 +31,15 @@ public class MenuItem {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
 
+    @Column(name = "half_price", precision = 12, scale = 2)
+    private BigDecimal halfPrice;
+
+    @Column(name = "half_option_label", length = 60)
+    private String halfOptionLabel;
+
+    @Column(name = "full_option_label", length = 60)
+    private String fullOptionLabel;
+
     @Column(name = "image_url", length = 600)
     private String imageUrl;
 
@@ -72,6 +81,12 @@ public class MenuItem {
     public void setDescriptionMr(String descriptionMr) { this.descriptionMr = descriptionMr; }
     public BigDecimal getPrice() { return price; }
     public void setPrice(BigDecimal price) { this.price = price; }
+    public BigDecimal getHalfPrice() { return halfPrice; }
+    public void setHalfPrice(BigDecimal halfPrice) { this.halfPrice = halfPrice; }
+    public String getHalfOptionLabel() { return halfOptionLabel; }
+    public void setHalfOptionLabel(String halfOptionLabel) { this.halfOptionLabel = halfOptionLabel; }
+    public String getFullOptionLabel() { return fullOptionLabel; }
+    public void setFullOptionLabel(String fullOptionLabel) { this.fullOptionLabel = fullOptionLabel; }
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
     public DietaryType getDietaryType() { return dietaryType; }

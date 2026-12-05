@@ -109,6 +109,9 @@ export function ManagerMenuTab({
         description: editingItem.description || '',
         descriptionMr: editingItem.descriptionMr || '',
         price: Number(editingItem.price),
+        halfPrice: editingItem.halfPrice ? Number(editingItem.halfPrice) : null,
+        halfOptionLabel: editingItem.halfOptionLabel?.trim() || null,
+        fullOptionLabel: editingItem.fullOptionLabel?.trim() || null,
         imageUrl: editingItem.imageUrl || '',
         dietaryType: (editingItem.dietaryType || 'VEG') as DietaryType,
         available: editingItem.available ?? true,
@@ -309,7 +312,14 @@ export function ManagerMenuTab({
                 )}
                 <p className="text-xs text-stone-500 line-clamp-2 mt-0.5">{item.description}</p>
                 <div className="font-mono font-bold text-sm mt-1 tabular-nums">
-                  {formatCurrency(item.price, currency)}
+                  {item.halfPrice ? (
+                    <span>
+                      {item.halfOptionLabel || 'Half'} {formatCurrency(item.halfPrice, currency)} •{' '}
+                      {item.fullOptionLabel || 'Full'} {formatCurrency(item.price, currency)}
+                    </span>
+                  ) : (
+                    formatCurrency(item.price, currency)
+                  )}
                 </div>
               </div>
             </div>
@@ -388,7 +398,7 @@ export function ManagerMenuTab({
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-3 gap-3">
+            <div className="grid sm:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-stone-600 mb-1">Category</label>
                 <select
@@ -402,7 +412,7 @@ export function ManagerMenuTab({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-stone-600 mb-1">Price ({currency})</label>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Full / Option 2 Price ({currency})</label>
                 <input
                   type="number"
                   step="0.01"
@@ -410,6 +420,23 @@ export function ManagerMenuTab({
                   required
                   value={editingItem.price ?? ''}
                   onChange={(e) => setEditingItem({ ...editingItem, price: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Half / Option 1 Price (Opt)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={editingItem.halfPrice ?? ''}
+                  onChange={(e) =>
+                    setEditingItem({
+                      ...editingItem,
+                      halfPrice: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  placeholder="Optional"
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
                 />
               </div>
@@ -425,6 +452,37 @@ export function ManagerMenuTab({
                 </select>
               </div>
             </div>
+
+            {(editingItem.halfPrice != null || editingItem.halfOptionLabel || editingItem.fullOptionLabel) && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">
+                    Option 1 / Half Label (Editable)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={editingItem.halfOptionLabel || ''}
+                    onChange={(e) => setEditingItem({ ...editingItem, halfOptionLabel: e.target.value })}
+                    placeholder="e.g. Option 1, Half, or 250 ml"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">
+                    Option 2 / Full Label (Editable)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={editingItem.fullOptionLabel || ''}
+                    onChange={(e) => setEditingItem({ ...editingItem, fullOptionLabel: e.target.value })}
+                    placeholder="e.g. Option 2, Full, or 750 ml"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-sm"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
